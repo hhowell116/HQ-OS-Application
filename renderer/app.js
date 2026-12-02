@@ -677,6 +677,8 @@ async function reviewAct(status) {
 $("#rv-ok").onclick = () => reviewAct("approved"); $("#rv-chg").onclick = () => reviewAct("changes"); $("#rv-no").onclick = () => reviewAct("rejected");
 $("#rv-close").onclick = closeReview; $("#rev-ov").onclick = (e) => { if (e.target.id === "rev-ov") closeReview(); };
 $("#rev-filter").onclick = () => { REV.all = !REV.all; renderReview(); };
+{ const b = $("#rev-expand"), set = (o) => { $("#p-rev").classList.toggle("open", o); b.textContent = o ? "collapse ▴" : "expand ▾"; try { localStorage.setItem("hq.revOpen", o ? "1" : ""); } catch (e) {} };
+  b.onclick = () => set(!$("#p-rev").classList.contains("open")); try { set(localStorage.getItem("hq.revOpen") === "1"); } catch (e) {} }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && REV.cur) { e.stopImmediatePropagation(); closeReview(); } }, true);
 window.addEventListener("focus", loadReview); setInterval(loadReview, 45000);
 

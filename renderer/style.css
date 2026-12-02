@@ -344,7 +344,9 @@ button.ghost.busy { color: var(--acc); animation: pulse 1s infinite; }
 
 /* ---------- needs review ---------- */
 #rev-filter { margin-left: 6px; padding: 0 6px; font-size: 10px; }
-.rev-list { display: flex; flex-direction: column; gap: 5px; max-height: 240px; overflow-y: auto; }
+.rev-list { display: flex; flex-direction: column; gap: 5px; max-height: 240px; overflow-y: auto; flex: none; } /* flex:none: the right column used to squeeze it to one row */
+.rev-list.open { max-height: none; overflow-y: visible; }
+#rev-expand { margin-left: 4px; padding: 0 6px; font-size: 10px; }
 .rev-item { display: flex; gap: 8px; align-items: center; padding: 4px; border: 1px solid var(--line); border-radius: 3px; background: rgba(var(--bg-rgb),.4); cursor: pointer; }
 .rev-item:hover { border-color: var(--line2); background: rgba(var(--acc-rgb),.05); }
 .rev-item .th { width: 48px; height: 36px; flex: none; border-radius: 2px; background: rgba(var(--acc-rgb),.08); display: grid; place-items: center; color: var(--acc); font-size: 14px; overflow: hidden; }
