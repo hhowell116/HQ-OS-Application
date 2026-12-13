@@ -24,11 +24,11 @@ const FRESH = !fs.existsSync(SETTINGS_FILE);
 if (INS.firstRun(settings) || !fs.existsSync(SETTINGS_FILE)) D.saveSettings(SETTINGS_FILE, settings); // first run: projects folder + defaults (no scripts)
 const KOKORO = INS.modelDir("kokoro-cache", USER), WHISPER = INS.modelDir("whisper-cache", USER); // bundled models load offline
 const workerEnv = (md) => Object.assign({}, process.env, md.offline ? { HQ_OFFLINE: "1" } : {});
-let win = null, chats = null, now = null, tfProc = null, FX = null;
+let win = null, chats = null, now = null, tfProc = null, FX = null, ART = null;
 const cache = { projects: [], agents: [], boards: [], usage: null, usageErr: "", usageAt: 0, music: null, vit: [] };
 
 // Read-only hqreview://f/<encoded path>: serves only media inside a project's Review folder.
-protocol.registerSchemesAsPrivileged([{ scheme: "hqchat", privileges: { standard: true, secure: true, supportFetchAPI: true } }, { scheme: "hqreview", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: "hqchat", privileges: { standard: true, secure: true, supportFetchAPI: true } }, { scheme: "hqreview", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }, { scheme: "hqart", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
 const inReview = (f) => cache.projects.some((p) => p.review && D.inside(p.review, f));
 
 const wins = () => [win].filter((w) => w && !w.isDestroyed());
@@ -111,6 +111,7 @@ const webPrefs = () => ({ preload: path.join(__dirname, "preload.js"), contextIs
 function harden(w) {
   w.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: "deny" }; });
   w.webContents.on("will-navigate", (e) => e.preventDefault());
+  w.webContents.on("will-frame-navigate", (e) => { if (e.isMainFrame) return; if (/^hqart:/i.test(e.url)) return; e.preventDefault(); if (/^https?:/i.test(e.url)) shell.openExternal(e.url); }); // artifact pane: frames may only load hqart://, web links open in the browser
   // Pinning a window to the taskbar uses these: our icon and a relaunch command, not Electron's.
   try { w.setAppDetails({ appId: APP_ID, appIconPath: ICON, appIconIndex: 0, relaunchCommand: app.isPackaged ? `"${ELECTRON}"` : `"${ELECTRON}" "${__dirname}"`, relaunchDisplayName: "HQ OS" }); } catch (e) {}
 }
@@ -162,6 +163,7 @@ app.whenReady().then(() => {
     session.defaultSession.setPermissionCheckHandler((wc) => own(wc)); }
   const pub = () => ({ person: settings.person, voice: !!settings.voice, voiceName: settings.voiceName || "af_heart", speed: settings.speed || 1.1, last: settings.last, projectsRoot: settings.projectsRoot, theme: settings.theme || "cyan", accent: settings.accent || "", audio: settings.audio !== false, autoSend: !!settings.autoSend, music: settings.music !== false, archived: settings.archived || [], startView: settings.startView || "home", nebulaMode: settings.nebulaMode || "" });
   FX = require("./files-ipc.js")({ ipcMain, shell, settings, send, save: () => D.saveSettings(SETTINGS_FILE, settings) }); // file explorer (files-ipc.js)
+  ART = require("./artifact-ipc.js")({ ipcMain, protocol, net, shell, userData: USER, FX, send }); // artifact pane (artifact-ipc.js): hqart:// protocol, temp blocks, live reload
   ipcMain.handle("init", async () => ({ settings: pub(), projects: await Promise.all(cache.projects.map(projectSummary)) }));
   ipcMain.handle("settings", () => pub());
   ipcMain.handle("projects", async () => { refreshProjects(); watchTodos(); return Promise.all(cache.projects.map(projectSummary)); });
@@ -218,6 +220,7 @@ app.whenReady().then(() => {
     if (chats && chats.busyIn(oldFolder).length) return { ok: false, err: "A chat in this project is still working. Wait for it to finish, then rename." };
     for (const [, w] of watched) try { w.close(); } catch (e) {} watched = new Map(); // release file handles before renaming
     try { if (FX && FX.unwatchUnder) FX.unwatchUnder(oldFolder); } catch (e) {}
+    try { if (ART && ART.unwatchUnder) ART.unwatchUnder(oldFolder); } catch (e) {}
     try { if (chats && chats.stopIdleIn) { const n = await chats.stopIdleIn(oldFolder); if (n) await new Promise((r) => setTimeout(r, 400)); } } catch (e) {}
     const busyMsg = "Something has files open in this project (an editor, terminal or git). Close it and try again.";
     try {

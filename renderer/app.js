@@ -20,7 +20,7 @@ function md(src) {
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const parts = String(src || "").split(/```/); let html = "";
   parts.forEach((p, i) => {
-    if (i % 2) { html += "<pre><code>" + esc(p.replace(/^[\w-]*\n/, "")) + "</code></pre>"; return; }
+    if (i % 2) { const lg = /^([\w-]*)\n/.exec(p); html += "<pre" + (lg && lg[1] ? ' data-lang="' + lg[1].toLowerCase() + '"' : " data-lang=\"\"") + "><code>" + esc(p.replace(/^[\w-]*\n/, "")) + "</code></pre>"; return; }
     const lines = esc(p).split("\n"); let list = "";
     const inline = (s) => s.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<i>$2</i>")
       .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank">$1</a>');
@@ -196,7 +196,7 @@ async function openConv(id) { S.conv = await hq.chatGet(id); $("#conv-pick").val
 function renderLog() {
   const log = $("#log"), c = S.conv; const fromBottom = log.scrollHeight - log.scrollTop; log.textContent = "";
   const has = c && c.msgs && c.msgs.length;
-  $("#core-wrap").classList.toggle("small", !!has && !S.hideChat);
+  $("#core-wrap").classList.toggle("small", (!!has && !S.hideChat) || !!(window.HQArtifact && HQArtifact.isOpen()));
   $("#console").classList.toggle("collapsed", !!S.hideChat); $("#btn-hide").textContent = S.hideChat ? "▴ show chat" : "▾ hide chat";
   $("#btn-del").classList.toggle("hidden", !c);
   if (!has) {
@@ -220,7 +220,7 @@ function renderMsg(m) {
     if (m.imgs && m.imgs.length) { const g = el("div", "msg-imgs"); m.imgs.forEach((p) => { const i = document.createElement("img"); i.src = "hqchat://f/" + encodeURIComponent(p); i.onclick = () => window.open(i.src); g.append(i); }); body.append(g); }
   }
   else (m.blocks || []).forEach((b) => {
-    if (b.k === "text") { const t = el("div", "md"); t.innerHTML = md(b.text); body.append(t); }
+    if (b.k === "text") { const t = el("div", "md"); t.innerHTML = md(b.text); if (window.HQArtifact) { try { HQArtifact.decorate(t); } catch (e) {} } body.append(t); }
     else if (b.k === "think") body.append(el("div", "think", "· thinking ·"));
     else if (b.k === "tool") { const t = el("div", "tool" + (b.open ? " open" : "") + (b.isErr ? " err" : "")); const nm = el("span", "nm", "▸ " + b.name); t.append(nm, document.createTextNode(" " + (b.target || ""))); if (b.result) { const r = el("div", "res", b.result); t.append(r); t.onclick = () => t.classList.toggle("x"); } body.append(t); }
     else if (b.k === "error") body.append(el("div", "errb", "⚠ " + b.text));
@@ -645,6 +645,7 @@ function renderReview() {
     const tt = el("div", "tt"); tt.append(el("b", "", i.title), el("span", "", ago(i.created) + " ago"));
     const cls = { approved: "ok", rejected: "bad", changes: "chg" }[i.status] || "";
     r.append(th, tt); if (au) tt.append(rvPlayer(au)); if (i.status !== "needs-review") r.append(el("span", "st " + cls, i.status));
+    const bs = el("button", "ghost rev-beside", "\u29c9"); bs.title = "Open beside chat"; bs.onclick = (e) => { e.stopPropagation(); window.HQArtifact && HQArtifact.openReview(i, S.cur); }; r.append(bs);
     r.onclick = () => openReview(i); box.append(r);
   }
   const p = S.projects.find((x) => x.id === S.cur); if (p && p.review !== todo.length) { p.review = todo.length; renderProjects(); }

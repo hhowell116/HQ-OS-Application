@@ -128,6 +128,7 @@
     const item = (label, fn, off) => { const b = mk("div", "fx-mi" + (off ? " off" : ""), label); if (!off) b.onclick = () => { hideMenu(); fn(); }; menu.append(b); };
     const isProj = e.project, folder = e.dir ? e.path : e.path.replace(/\\[^\\]*$/, "");
     item("Open in editor", () => hq.files("open", e.path));
+    if (!e.dir && window.HQArtifact) item("Open beside chat", () => window.HQArtifact.open(e.path));
     item("Show in Explorer", () => hq.files("reveal", e.path));
     item("Copy path", () => navigator.clipboard.writeText(e.path).then(() => note("Path copied")).catch(() => {}));
     if (!e.dir && /\.md$/i.test(e.name) && window.HQNebula && window.HQNebula.select) item("Show in Nebula", () => { window.HQView("nebula"); setTimeout(() => window.HQNebula.select(e.path), 800); });
