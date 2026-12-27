@@ -204,7 +204,7 @@ function renderLog() {
     const e = el("div", "empty"); e.append(el("div", "", p ? "CONSOLE READY · " + p.name.toUpperCase() : "CONSOLE READY"), el("div", "", "Claude works inside this project's folder."), el("div", "", "Ctrl+K focus · Ctrl+N new conversation · Ctrl+1-9 switch project · Ctrl+Alt+H show/hide"));
     log.append(e);
   } else c.msgs.forEach((m) => log.append(renderMsg(m)));
-  if (c) (c.queue || []).forEach((q) => { const m = renderMsg({ r: "user", text: q.text, imgs: q.imgs }); m.classList.add("queued"); const w = m.querySelector(".who"); w.append(el("span", "qtag", " · queued · sends when Claude finishes ")); const now = el("button", "ghost qnow", "⚡ send now"); now.title = "Interrupt Claude and send this now (Ctrl+Enter)"; now.onclick = () => hq.chatStop(c.id); w.append(now); log.append(m); });
+  if (c) (c.queue || []).forEach((q) => { const m = renderMsg({ r: "user", text: q.text, imgs: q.imgs }); m.classList.add("queued"); const w = m.querySelector(".who"); w.append(el("span", "qtag", q.sent ? " · sent · Claude will see it at its next step " : " · queued · sends when Claude finishes ")); const now = el("button", "ghost qnow", "⚡ send now"); now.title = "Interrupt Claude and send this now (Ctrl+Enter). Also stops running background agents."; now.onclick = () => hq.chatStop(c.id); w.append(now); log.append(m); });
   const busy = !!(c && c.busy); $("#btn-send").classList.toggle("hidden", busy); $("#btn-stop").classList.toggle("hidden", !busy);
   renderCache();
   // keep the reader where they were: rebuilding the log used to reset it to the top

@@ -42,6 +42,7 @@
       "preload.js",
       "chat.js",
       "trade-ipc.js",
+      "limits.js",
       "data.js",
       "graph.js",
       "system.js",
