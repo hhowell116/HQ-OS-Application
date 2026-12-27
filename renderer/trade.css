@@ -70,7 +70,6 @@ body.tr-chat-open .trade-view { right: var(--trc); }
 .tr-stat { font-size: 12px; color: var(--t3); text-align: right; }
 .tr-stat.st-thinking, .tr-stat.st-waiting, .tr-stat.st-held { color: var(--acc); font-weight: 600; } .tr-stat.st-close { color: var(--tx); }
 .trade-view .up, .trade-view .tr-r3 small.up { color: var(--good); } .trade-view .dn, .trade-view .tr-r3 small.dn { color: var(--bad); }
-.trade-view .tr-more { margin: 8px; }
 .tr-detail { overflow: hidden auto; min-height: 0; padding-right: 6px; display: flex; flex-direction: column; gap: 6px; }
 .tr-detail > * { flex: none; }
 .tr-dh { display: flex; align-items: baseline; gap: 12px; white-space: nowrap; }

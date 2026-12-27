@@ -93,14 +93,14 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
 
     // ---------- V2 files: floor buttons and badges ----------
     F.v2(root, "short"); F.v2(root, "long");
-    ok(await until(`document.querySelectorAll(".tr-row").length === 8`, 12000), "stocks: first 8 shown");
+    ok(await until(`document.querySelectorAll(".tr-row").length === 12`, 12000), "stocks: all shown without a click");
     ok(await ev(`document.querySelector("#trade-view").dataset.tab === "stocks" && !document.querySelector("#tr-tabs").hidden && document.querySelector("#tr-older").hidden`), "stocks tab is the default");
     const floorText = () => ev(`[...document.querySelectorAll("#tr-floor button")].map(b => b.textContent).join(" | ")`);
     ok((await floorText()) === "Short term floor3 | Go to Long term \u21922", "floor buttons name this floor and where the other goes, with waiting counts: " + await floorText());
     ok((await text("#tr-livebadge")) === "3", "Live button badge");
     const order = () => ev(`[...document.querySelectorAll(".tr-row b")].map(b => b.textContent).join()`);
-    ok((await order()) === "AMD,SMH,XLE,NVDA,AAPL,MSFT,META,JPM", "sorted by status, then how near: " + await order());
-    await click(".tr-more"); ok((await ev(`document.querySelectorAll(".tr-row").length`)) === 12, "Show all"); await click(".tr-more");
+    ok((await order()).startsWith("AMD,SMH,XLE,NVDA,AAPL,MSFT,META,JPM,"), "sorted by status, then how near: " + await order());
+    ok(await ev(`(()=>{const l=document.querySelector(".tr-list"),r=[...document.querySelectorAll(".tr-row")].pop();r.scrollIntoView({block:"nearest"});const a=l.getBoundingClientRect(),b=r.getBoundingClientRect(),v=b.bottom<=a.bottom+1&&b.bottom<=innerHeight+1;l.scrollTop=0;return v})()`), "stocks: the last one can be scrolled to");
 
     // ---------- one stock and its chart ----------
     const svg = ".tr-detail .tr-pc svg", tags = () => ev(`[...document.querySelectorAll("${svg} text.tag")].map(t => ({ s: t.textContent, y: +t.getAttribute("y") }))`);
@@ -119,11 +119,11 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
     ok(await has(".tr-facts", "1 not known yet") && (await ev(`document.querySelectorAll(".tr-checks li.unknown").length`)) === 1, "an unknown check is not shown as failed");
 
     // a late reply for a stock that is no longer picked is dropped
-    F.write(trade("engine", "slow-COIN"), "1"); await click(".tr-more");
+    F.write(trade("engine", "slow-COIN"), "1");
     await ev(`[...document.querySelectorAll(".tr-row")].find(r => r.textContent.startsWith("COIN")).click()`); await sleep(150);
     await ev(`[...document.querySelectorAll(".tr-row")].find(r => r.textContent.startsWith("JPM")).click()`); await sleep(2500);
     ok((await ev(`document.querySelector("${svg}").getAttribute("aria-label")`)).startsWith("JPM"), "late chart reply dropped");
-    fs.rmSync(trade("engine", "slow-COIN")); await click(".tr-more");
+    fs.rmSync(trade("engine", "slow-COIN"));
     F.write(trade("engine", "nochart"), "1"); await ev(`[...document.querySelectorAll(".tr-tools button")].find(b => b.textContent === "5D").click()`);
     ok(await has(".tr-detail .tr-pc-msg", "can\u2019t draw charts yet"), "no chart command: an honest message, no error");
     fs.rmSync(trade("engine", "nochart")); await ev(`[...document.querySelectorAll(".tr-tools button")].find(b => b.textContent === "1M").click()`);

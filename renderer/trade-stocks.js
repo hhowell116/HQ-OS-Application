@@ -4,7 +4,7 @@
   "use strict";
   const { h, sv, usd, price, pct, tone, when, stale, avgName } = window.HQTradeUI;
   const STATUS = { thinking: "Thinking", waiting: "Waiting", held: "Held", close: "Almost", watching: "Watching", passed: "Passed" };
-  const ORDER = Object.keys(STATUS), TFS = ["1D", "5D", "1M", "1Y"], FIRST = 8;
+  const ORDER = Object.keys(STATUS), TFS = ["1D", "5D", "1M", "1Y"];
 
   function spark(values) {
     const s = sv("svg", { viewBox: "0 0 60 22", class: "tr-spark", "aria-hidden": "true" });
@@ -20,11 +20,11 @@
   const levels = (floor, p, stop) => (p ? [["entry", p.entry], ["stop", stop === false ? null : p.stop], ["target", p.target]].filter((x) => x[1] != null).map(([k, v]) => ({ kind: k, v, name: k === "stop" && noStop(floor, p) ? "Sell line" : "" })) : []);
 
   function create(root, ctx) {
-    const sel = { short: "", long: "" }, tfs = { short: "1D", long: "1Y" }, all = { short: false, long: false }, open = new Set();
+    const sel = { short: "", long: "" }, tfs = { short: "1D", long: "1Y" }, open = new Set();
     let kind = "line", floor = "short", data = null, order = [], orderKey = "", want = "", drawn = "", memo = "";
 
-    const stamp = h("p", { className: "tr-stamp" }), rows = h("div", { className: "tr-rows" }), more = h("button", { className: "tr-link tr-more", type: "button" });
-    const left = h("div", { className: "tr-list" }, stamp, rows, more);
+    const stamp = h("p", { className: "tr-stamp" }), rows = h("div", { className: "tr-rows" });
+    const left = h("div", { className: "tr-list" }, stamp, rows);
     const head = h("div", { className: "tr-dh" });
     const tfRow = h("div", { className: "tr-seg tr-tf", role: "group" }, ...TFS.map((t) => h("button", { type: "button", textContent: t, onclick: () => { tfs[floor] = t; paint(floor, data); } })));
     tfRow.setAttribute("aria-label", "Chart range");
@@ -36,7 +36,6 @@
     root.replaceChildren(left, right, empty);
     const chart = window.HQTradeChart.mount(host);
 
-    more.onclick = () => { all[floor] = !all[floor]; paint(floor, data); };
     rows.addEventListener("keydown", (e) => {
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       const list = [...rows.children], i = list.indexOf(document.activeElement); if (i < 0) return;
@@ -53,10 +52,8 @@
       const hold = orderKey === floor && (rows.matches(":hover") || rows.contains(document.activeElement));
       order = hold ? order.filter((t) => byName.has(t)).concat(sorted.filter((t) => !order.includes(t))) : sorted; orderKey = floor;
       if (!byName.has(sel[floor])) sel[floor] = order[0] || "";
-      let shown = all[floor] ? order : order.slice(0, FIRST);
-      if (sel[floor] && !shown.includes(sel[floor])) shown = shown.concat(sel[floor]);
       const old = new Map([...rows.children].map((e) => [e.dataset.t, e]));
-      shown.forEach((t, i) => {
+      order.forEach((t, i) => {
         const s = byName.get(t); let row = old.get(t);
         if (!row) { row = h("button", { type: "button", className: "tr-row", onclick: () => { sel[floor] = t; paint(floor, data); } }); row.dataset.t = t; }
         const sig = JSON.stringify([floor, s.name, s.price, s.changePct, s.status, s.spark]);
@@ -71,7 +68,6 @@
         old.delete(t);
       });
       old.forEach((e) => e.remove());
-      more.hidden = order.length <= FIRST; more.textContent = all[floor] ? "Show fewer" : `Show all ${order.length}`;
     }
 
     function section(id, title, kids) {
