@@ -208,26 +208,57 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
     ok(await until(`document.querySelector("#tr-chatbtn .tr-dot").hidden && !HQTowerChat.unread.has("trade")`), "opening the chat clears it");
     await click("#tr-chatbtn");
 
-    // ---------- Congress mirror ----------
+    // ---------- Congress page ----------
     await ev(`HQTrade.setTab("account")`); await sleep(300);
-    ok(await ev(`document.querySelector("#tr-mirror").hidden`), "mirror: never on the Short floor");
+    ok(await ev(`document.querySelector("#tr-mirror").hidden && document.querySelector("#tr-tabs [data-v=congress]").hidden`), "congress: never on the Short floor");
     F.v2(root, "long"); await ev(`HQTrade.setFloor("long")`);
-    ok(await has("#tr-mirror", "$5,062 \u00b7 +$31 against the S&P 500", 10000), "mirror: value against the S&P 500");
-    ok((await ev(`document.querySelectorAll("#tr-mirror .tr-hold").length`)) === 7 && (await ev(`!!(document.querySelector("#tr-holds").compareDocumentPosition(document.querySelector("#tr-mirror")) & 4)`)), "mirror: 2 holdings and 5 signals, below the floor's holdings");
-    await ev(`[...document.querySelectorAll("#tr-mirror .tr-hold")].find(b => b.textContent.startsWith("GE")).click()`);
-    ok((await has("#tr-sb", "Member One (Senate): bought")) && (await has("#tr-sb", "28 days from the trade to the report")) && (await has("#tr-sb", "published")), "mirror: members, trade date, published date and delay"); await click("#tr-x");
-    await click('#tr-tabs [data-v="stocks"]'); await ev(`[...document.querySelectorAll(".tr-row")].find(r => r.textContent.startsWith("GE")).click()`);
-    ok(await has(".tr-facts", "Congress mirror: 4 members"), "mirror: the stock's fact");
+    ok(await has("#tr-mirror", "$5,062 \u00b7 +$31 against the S&P 500", 10000) && (await has("#tr-mirror", "Open Congress page")), "account keeps one line that links to the page");
+    await click("#tr-mirror .tr-link");
+    const cong = "#tr-cong", heads = () => ev(`[...document.querySelectorAll("#tr-cong h2")].map(e => e.textContent.slice(0, 2)).join("")`);
+    ok(await has(cong, "Those reports become public late") && (await heads()) === "1.2.3.", "congress: the page, three questions in order, the late-filing note");
+    ok((await text(cong)).split("public late").length === 2, "congress: the test and lateness note is said once");
+    ok((await ev(`document.querySelectorAll(".tr-crow.sig").length`)) === 5 && (await has(cong, "Show all 6")), "congress: five signals, then Show all");
+    ok(await has(cong, "Newest trade 31 days old, published 28 days after the trade") && (await has(cong, "4 buyers (2 needed), 1 seller")), "congress: age, lateness and the buy rule");
+    ok(await has(cong, "Buys at next open") && (await has(cong, "We already have 5 stocks")) && (await has(cong, "It trades too thinly")), "congress: outcomes in plain words");
+    await ev(`document.querySelector('[data-k="more-signals"]').focus()`); await click('[data-k="more-signals"]'); ok(await has(cong, "AMZN is on your never-buy list") && (await ev(`document.activeElement.dataset.k`)) === "more-signals", "congress: never-buy stock with its reason; focus stays on the button");
+    ok((await ev(`document.querySelectorAll(".tr-cfile").length`)) === 4 && (await has(cong, "Member One (Senate) bought GE")), "congress: a short feed of filings");
+    ok(await has(cong, "against the S&P 500") && (await ev(`document.querySelectorAll(".tr-cline path").length`)) === 2 && (await ev(`document.querySelectorAll(".tr-crow.hold").length`)) === 2 && (await has(cong, "Ordered GE")), "congress: results, line chart, holdings, actions");
+    ok(await has(cong, "Yes: filings changed 1 decision, out of 8 stocks") && (await has(cong, "\u25b2 A point for")) && (await has(cong, "\u25bc A point against")) && (await has(cong, "Same decision without it")) && (await has(cong, "Not known if it changed anything")), "congress: what filings did to the main bot, in words");
+    await ev(`document.querySelector('[data-k="s-GE"]').focus()`); await click('[data-k="s-GE"]');
+    ok((await has("#tr-sb", "Member One (Senate): bought")) && (await has("#tr-sb", "published 28 days after the trade")) && (await has("#tr-sb", "days old")) && (await has("#tr-sb", "Show all 4 filings")), "congress: members, amounts, dates and delay on click");
+    ok(await until(`document.querySelector("#tr-side .tr-sidechart path.price") !== null`), "congress: chart in the panel");
+    await key("Escape"); ok((await ev(`document.activeElement.dataset.k`)) === "s-GE", "congress: Esc closes and returns to the row");
+    await click('[data-k="i-GE"]'); ok(await has("#tr-sb", "It changed the decision") && (await has("#tr-sb", "4 for, 2 against")), "congress: effect details"); await click("#tr-x");
+
+    // the Mirror desk and the Congress tag open the page, on the stock
+    await ev(`HQTrade.setTab("stocks")`); await sleep(300); await ev(`[...document.querySelectorAll(".tr-desk")][1].click()`);
+    ok(await until(`HQTrade.debug().tab === "congress"`), "the Mirror desk opens the Congress page");
+    await ev(`HQTrade.closeSide(); HQTrade.setTab("stocks")`); await ev(`[...document.querySelectorAll(".tr-row")].find(r => r.textContent.startsWith("GE")).click()`);
+    ok(await has(".tr-facts", "Congress mirror: 4 members") && (await has(".tr-facts", "Open on the Congress page")), "the stock's fact links to the page");
     await click('#tr-mode [data-v="live"]'); await sleep(400);
     ok((await ev(`[...document.querySelectorAll(".tr-q")].filter(c => c.querySelector(".tr-tag")).map(c => c.dataset.id).join()`)) === "m-ORCL", "mirror: tag on its queue item only");
     ok((await ev(`document.querySelector('.tr-q[data-id="m-ORCL"] dl').textContent`)) === "Buy$1,000Stop$152.40Loss if the stop hits$200" && (await ev(`document.querySelector('.tr-q[data-id="l-GE"] dl').textContent`)) === "Buy$1,000StopNo fixed stopAmount at risk$1,000", "mirror has a real stop; a plain long plan has an amount at risk");
-    await click('#tr-mode [data-v="paper"]'); await click('#tr-tabs [data-v="account"]');
-    const mfile = trade("data", "long", "mirror.json");
-    F.write(mfile, JSON.stringify(F.mirror({ source: { ok: false, note: "The filing list could not be read today.", asOf: null }, holdings: [{ ticker: "../x" }, null], signals: 4, recent: [{ ticker: "GE", member: evil }] })));
-    ok(await has("#tr-mirror", "could not be read today", 10000) && (await ev(`!window.__pwn && document.querySelectorAll("#tr-mirror .tr-hold").length === 0`)), "mirror: source problem shows its note; wrong types ignored");
-    fs.rmSync(mfile);
-    ok(await until(`document.querySelector("#tr-mirror").hidden && !document.querySelector("#tr-mirror").textContent`), "mirror: no file, nothing shown");
-    await ev(`HQTrade.setFloor("short"); HQTrade.setTab("stocks")`); F.v2(root, "short"); await sleep(400);
+    await click(".tr-q .tr-tag");
+    ok(await until(`HQTrade.debug().mode === "paper" && HQTrade.debug().tab === "congress"`) && (await has("#tr-sb", "We own it on paper")) && (await has("#tr-sb h3", "ORCL")), "the Congress tag opens the page on that stock");
+    await click("#tr-x");
+
+    // honest states, hostile and wrong data
+    const mir = (o) => F.write(trade("data", "long", "mirror.json"), JSON.stringify(F.mirror(o)));
+    mir({ source: { ok: false, note: "The filings source did not answer.", asOf: new Date().toISOString() }, signals: [] });
+    ok(await has(cong, "did not answer. Last good data today") && (await has(cong, "No signals to show")), "congress: source down with its note and last good time");
+    mir({ signals: [] }); ok(await has(cong, "No stock has enough reported buying"), "congress: no signals");
+    const old = F.mirror(); for (const k of ["decisions", "equityLine", "influence"]) delete old[k]; old.signals.forEach((s) => { delete s.need; delete s.members; });
+    F.write(trade("data", "long", "mirror.json"), JSON.stringify(old));
+    ok(await has(cong, "does not say yet whether filings changed") && (await has(cong, "does not keep a list of its actions")) && (await has(cong, "does not draw the line")) && (await has(cong, "4 members bought, 1 sold")), "congress: an older engine's missing fields are said, not guessed");
+    await click('[data-k="s-GE"]'); ok(await has("#tr-sb", "Member One (Senate): bought"), "older engine: members come from the newest filings"); await click("#tr-x");
+    mir({ influence: null, influenceNote: "The Long bot has not scored any stock yet." }); ok(await has(cong, "has not scored any stock yet"), "congress: the engine's note when there is no influence");
+    const bad2 = F.mirror(); bad2.signals[0].name = evil; bad2.signals[0].need = evil; bad2.decisions.push({ ticker: "GE", action: "hack", reason: "x" }, null); bad2.equityLine = [{ d: "x" }]; bad2.influence = [{ ticker: "GE", effect: "maybe" }, 7];
+    F.write(trade("data", "long", "mirror.json"), JSON.stringify(bad2));
+    ok(await has(cong, "onerror") && (await ev(`!window.__pwn && !document.querySelector("#trade-view img") && !document.querySelector(".tr-cline")`)), "congress: data stays text, wrong types are dropped");
+    ok((await ev(`hq.tradeRead("long").then(d => d.mirror.decisions.length === 5 && d.mirror.influence.length === 0 && d.mirror.equityLine.length === 0)`)), "congress: every new field is checked");
+    F.write(trade("data", "long", "mirror.json"), "{"); ok(await has(cong, "showing the last good copy"), "congress: corrupt file keeps the last good copy");
+    fs.rmSync(trade("data", "long", "mirror.json")); ok(await has(cong, "No Congress data yet", 10000), "congress: no data file yet");
+    await ev(`HQTrade.setTab("stocks"); HQTrade.setFloor("short")`);
 
     // ---------- docked chat ----------
     const where = () => ev(`(() => { const c = document.querySelector("#console"), p = c.parentElement; return [p.id || p.className, document.querySelectorAll("#console").length, HQDock.owner(), HQApp().cur].join() })()`);

@@ -19,7 +19,7 @@
   const planText = (p, floor) => (p ? [p.dollars != null ? "Buy " + usd(p.dollars) : "", "entry near " + price(p.entry), noStop(floor, p) ? "no fixed stop" : "stop " + price(p.stop), p.target != null ? "target " + price(p.target) : "", p.maxLoss != null ? lossName(noStop(floor, p)).toLowerCase() + " " + usd(p.maxLoss) : ""].filter(Boolean).join(" \u00b7 ") : "");
   const levels = (floor, p, stop) => (p ? [["entry", p.entry], ["stop", stop === false ? null : p.stop], ["target", p.target]].filter((x) => x[1] != null).map(([k, v]) => ({ kind: k, v, name: k === "stop" && noStop(floor, p) ? "Sell line" : "" })) : []);
 
-  function create(root) {
+  function create(root, ctx) {
     const sel = { short: "", long: "" }, tfs = { short: "1D", long: "1Y" }, all = { short: false, long: false }, open = new Set();
     let kind = "line", floor = "short", data = null, order = [], orderKey = "", want = "", drawn = "", memo = "";
 
@@ -98,7 +98,7 @@
       if (s.for.length || s.against.length) facts.push(section("sides", "For and against" + (s.score ? `: ${s.score.bull} for, ${s.score.bear} against` : ""), [h("h4", { textContent: "For" }), ul(s.for.length ? s.for : ["Nothing."]), h("h4", { textContent: "Against" }), ul(s.against.length ? s.against : ["Nothing."])]));
       if (s.tester) facts.push(section("tester", "This kind of trade, in the past", [h("p", { textContent: testerText(s.tester) })]));
       if (s.filings) facts.push(section("filings", "Filings", [h("p", { textContent: s.filings })]));
-      if (s.mirror) facts.push(section("mirror", "Congress mirror", [h("p", { textContent: s.mirror })]));
+      if (s.mirror) facts.push(section("mirror", "Congress mirror", [h("p", { textContent: s.mirror }), h("button", { type: "button", className: "tr-link", textContent: "Open on the Congress page", onclick: () => ctx.congress(s.ticker) })]));
       more2.replaceChildren(...facts);
     }
 

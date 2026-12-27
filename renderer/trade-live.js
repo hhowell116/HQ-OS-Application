@@ -47,7 +47,7 @@
       };
       const c = { item: it, chartKey: "" };
       c.time = h("span", { className: "tr-time" });
-      const tag = it.source === "mirror" ? [h("i", { className: "tr-tag", textContent: "Congress", title: "From the Congress mirror, which has its own paper money" })] : [];
+      const tag = it.source === "mirror" ? [h("button", { type: "button", className: "tr-tag", textContent: "Congress \u2192", title: "From the Congress mirror, which has its own paper money. Opens the Congress page.", onclick: (e) => { e.stopPropagation(); ctx.congress(it.ticker); } })] : [];
       c.host = h("div", { className: "tr-mini" });
       c.asof = h("p", { className: "tr-asof" });
       c.facts = h("dl", {}); c.why = h("p", { className: "tr-why" });

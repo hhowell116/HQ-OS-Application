@@ -19,8 +19,15 @@ const out = process.argv[2] || path.join(__dirname, "shots");
     await ev(`(()=>{document.querySelector(".tr-facts details") && (document.querySelector(".tr-facts details").open = true); document.querySelector(".tr-detail .tr-pc svg").focus()})()`); await shot("stocks-open" + s); await ev(`document.activeElement.blur(); document.querySelector(".tr-facts details").open = false`);
     await ev(`HQTrade.setTab("account")`); await shot("account" + s);
     await ev(`HQTrade.setTab("stocks"); HQTrade.setFloor("long"); HQTrade.hold(1)`); await sleep(1500); await shot("long" + s);
-    await ev(`HQTrade.setTab("account")`); await sleep(600); await shot("mirror" + s);
-    await ev(`HQTrade.openSide({ mirrorSignal: "GE" })`); await shot("mirror-detail" + s); await ev(`HQTrade.closeSide(); HQTrade.setTab("stocks")`);
+    await ev(`HQTrade.setTab("account")`); await sleep(600); await shot("long-account" + s);
+    await ev(`HQTrade.setTab("congress")`); await shot("congress" + s);
+    await ev(`document.querySelectorAll(".tr-ccol section")[1].scrollIntoView()`); await shot("congress-bot" + s);
+    await ev(`document.querySelector("#trade-view").scrollTop = 99999`); await shot("congress-effect" + s);
+    await ev(`document.querySelector("#trade-view").scrollTop = 0; HQTrade.openSide({ mirrorSignal: "GE" })`); await sleep(1500); await shot("congress-detail" + s); await ev(`HQTrade.closeSide()`);
+    F.write(path.join(root, "Trade", "data", "long", "mirror.json"), JSON.stringify(F.mirror({ source: { ok: false, note: "The filings source did not answer.", asOf: new Date(Date.now() - 2 * 86400000).toISOString() }, signals: [] })));
+    await sleep(2600); await shot("congress-down" + s);
+    fs.rmSync(path.join(root, "Trade", "data", "long", "mirror.json")); await sleep(2600); await shot("congress-none" + s);
+    F.v2(root, "long"); await ev(`HQTrade.setTab("stocks")`);
     await ev(`HQTrade.setFloor("short"); HQTrade.setMode("live")`); await sleep(1500); await shot("live" + s);
     await ev(`HQTrade.openSide({item:"s-AMD"})`); await shot("live-detail" + s); await ev(`HQTrade.closeSide()`);
     await ev(`document.querySelector('.tr-q[data-id="s-AMD"] .tr-yes').click()`); await sleep(2500); await shot("live-answered" + s);
@@ -39,7 +46,10 @@ const out = process.argv[2] || path.join(__dirname, "shots");
   if (process.env.REAL_DATA) { // a copy of engine output (read only; no engine is run against it)
     await ev(`HQView("trade"); HQTrade.hold(null)`); F.engine(root);
     for (const f of ["short", "long"]) { fs.rmSync(path.join(root, "Trade", "data", f), { recursive: true, force: true }); fs.cpSync(path.join(process.env.REAL_DATA, f), path.join(root, "Trade", "data", f), { recursive: true }); }
-    for (const [w, h] of sizes) { await T.size(w, h); for (const f of ["short", "long"]) { await ev(`HQTrade.setFloor("${f}"); HQTrade.setMode("paper"); HQTrade.hold(3)`); await sleep(2500); await shot("real-" + f + "-" + w); await ev(`HQTrade.setMode("live")`); await shot("real-live-" + f + "-" + w); } await ev(`HQTrade.setMode("paper")`); }
+    for (const [w, h] of sizes) { await T.size(w, h); for (const f of ["short", "long"]) { await ev(`HQTrade.setFloor("${f}"); HQTrade.setMode("paper"); HQTrade.hold(3)`); await sleep(2500); await shot("real-" + f + "-" + w); await ev(`HQTrade.setMode("live")`); await shot("real-live-" + f + "-" + w); }
+      await ev(`HQTrade.openCongress()`); await sleep(2500); await shot("real-congress-" + w);
+      for (const i of [1, 2]) { await ev(`document.querySelectorAll(".tr-ccol section")[${i}].scrollIntoView()`); await shot("real-congress-" + i + "-" + w); }
+      await ev(`document.querySelector("#trade-view").scrollTop = 0; document.querySelector(".tr-crow.sig").click()`); await sleep(2000); await shot("real-congress-detail-" + w); await ev(`HQTrade.closeSide(); HQTrade.setMode("paper"); HQTrade.setTab("stocks")`); }
   }
   if (!process.env.SIZE || process.env.SIZE === "1600") {
     await T.size(1600, 900); F.engine(root); for (const f of ["short", "long"]) { F.data(root, f); F.v2(root, f); }

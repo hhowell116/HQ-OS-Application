@@ -74,7 +74,8 @@
   // ---------- desks ----------
   const host = $("#tr-scene"), card = $("#tr-card"), say = $("#tr-say");
   let room = null;
-  const deskBtns = [0, 1, 2, 3, 4].map((i) => { const b = h("button", { className: "tr-desk" }, h("span", { className: "tr-nm" })); b.onclick = () => openSide({ desk: i }); host.append(b); return b; });
+  const deskBtns = [0, 1, 2, 3, 4].map((i) => { const b = h("button", { className: "tr-desk" }, h("span", { className: "tr-nm" }));
+    b.onclick = () => { if (S.floor !== "long" || desksOf()[i].id !== "mirror") return openSide({ desk: i }); const s = scene(); openCongress(s.desk === i ? s.ticker : ""); }; host.append(b); return b; });
   function place() {
     if (!S.on || S.mode !== "paper") return;
     if (!room) return void host.classList.add("flat"); // no WebGL: the desk names still work as a plain row
@@ -90,7 +91,7 @@
   function placeCard() { if (!room) return; const p = room.screen(room.deskX(cardAt), 102); card.style.transform = `translate(${p.x}px,${Math.max(18, p.y)}px) translate(-50%,-50%)`; }
   function paintScene() {
     const desks = desksOf(), s = scene();
-    deskBtns.forEach((b, i) => { b.firstChild.textContent = desks[i].name; b.setAttribute("aria-label", desks[i].name + ", details" + (s.desk === i ? ", working now" : "")); b.classList.toggle("on", s.desk === i); });
+    deskBtns.forEach((b, i) => { b.firstChild.textContent = desks[i].name; b.setAttribute("aria-label", desks[i].name + (S.floor === "long" && desks[i].id === "mirror" ? ", open the Congress page" : ", details") + (s.desk === i ? ", working now" : "")); b.classList.toggle("on", s.desk === i); });
     if (room) { room.pairs(desks.map((d) => d.id === "debate" || d.name === "Bull and Bear")); room.set(s.desk); }
     const show = s.desk >= 0 && !!s.ticker;
     if (show) { const jump = !card.classList.contains("on"); if (jump) card.classList.add("jump"); cardAt = s.desk; card.textContent = (s.sold ? "Sold " : "") + s.ticker; placeCard(); if (jump) { void card.offsetWidth; card.classList.remove("jump"); } }
@@ -112,7 +113,9 @@
       badge(b.lastChild, waiting(f));
     });
   }
-  const tabNow = () => (S.tab === "account" || !F().watch ? "account" : "stocks");
+  // Congress is a tab of the long floor only; without watch.json there is no Stocks tab
+  const tabs = () => [F().watch ? "stocks" : "", "account", S.floor === "long" ? "congress" : ""].filter(Boolean);
+  const tabNow = () => (tabs().includes(S.tab) ? S.tab : tabs()[0]);
   function paintHead() {
     const f = F(), st = f.state;
     floorButtons($("#tr-floor"), S.floor);
@@ -120,9 +123,9 @@
     badge($("#tr-livebadge"), waiting(S.floor));
     view.classList.toggle("tr-live", S.mode === "live");
     view.dataset.tab = tabNow();
-    view.querySelectorAll("#tr-tabs button").forEach((b) => { const on = b.dataset.v === tabNow(); b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
-    $("#tr-tabs").hidden = !f.watch;
-    const older = $("#tr-older"); older.hidden = !!f.watch || !st;
+    view.querySelectorAll("#tr-tabs button").forEach((b) => { const on = b.dataset.v === tabNow(); b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; b.hidden = !tabs().includes(b.dataset.v); });
+    $("#tr-tabs").hidden = tabs().length < 2;
+    const older = $("#tr-older"); older.hidden = !!f.watch || !st || tabNow() === "congress";
     older.textContent = f.bad.includes("watch.json") ? "The stock list can\u2019t be read." : "The stock list and its charts show up after the engine is updated and has run.";
     paintRoom();
     const stop = $("#tr-stop"); stop.textContent = S.busy ? (allStopped() ? "Resuming\u2026" : "Stopping\u2026") : allStopped() ? "Resume trading" : "Stop trading"; stop.disabled = S.busy;
@@ -148,36 +151,24 @@
     $("#tr-closed").replaceChildren(...list.slice(0, 20).map((t) => h("div", { className: "tr-hold" },
       h("b", { textContent: t.ticker }), h("span", { textContent: [t.exitTs ? day(t.exitTs) : "", t.reason].filter(Boolean).join(" \u00b7 ") }), h("em", { textContent: (t.pnl > 0 ? "Made " : t.pnl < 0 ? "Lost " : "") + usd(Math.abs(t.pnl)), className: t.pnl > 0 ? "up" : t.pnl < 0 ? "dn" : "" }))));
   }
-  // ---------- the Congress mirror: long floor only, its own paper money, nothing shown without its file ----------
+  // ---------- the Congress mirror: long floor only. Account keeps one line; the rest is on the Congress tab ----------
   const mirrorNow = () => (S.floor === "long" ? F().mirror : null);
-  const count = (n, word) => n + " " + word + (n === 1 ? "" : "s");
   function paintMirror() {
     const m = mirrorNow(), box = $("#tr-mirror");
-    if (!changed("mirror", [S.floor, m])) return;
+    if (!changed("mirror", [S.floor, m && [m.equity, m.vsSpy]])) return;
     box.hidden = !m; if (!m) return box.replaceChildren();
     const value = [m.equity != null ? usd(m.equity) : "", m.vsSpy != null ? usd(m.vsSpy, 1) + " against the S&P 500" : ""].filter(Boolean).join(" \u00b7 ");
-    const row = (name, mid, end, tone, what) => h("button", { type: "button", className: "tr-hold", onclick: () => openSide(what) }, h("b", { textContent: name }), h("span", { textContent: mid }), h("em", { textContent: end, className: tone }));
-    const kids = [h("h2", { textContent: "Congress mirror" }), h("p", { className: "tr-mnote", textContent: "A separate test with its own paper money." })];
-    if (value) kids.push(h("p", { className: "tr-mvalue", textContent: value }));
-    if (!m.source.ok && m.source.note) kids.push(h("p", { className: "tr-mwarn", textContent: m.source.note }));
-    kids.push(...m.holdings.map((o) => row(o.ticker, o.bought ? "Bought " + day(o.bought) : "Held", usd(o.pnl, 1), o.pnl > 0 ? "up" : o.pnl < 0 ? "dn" : "", { mirrorHold: o.ticker })));
-    if (!m.holdings.length && m.equity != null) kids.push(h("p", { className: "tr-empty", textContent: "It holds nothing right now." }));
-    if (m.signals.length) kids.push(h("h3", { textContent: "Signals now" }), ...m.signals.slice(0, 5).map((x) => row(x.ticker, x.name, x.buyers != null ? count(x.buyers, "buyer") : "", "", { mirrorSignal: x.ticker })));
-    box.replaceChildren(...kids);
+    box.replaceChildren(h("span", { textContent: "Congress mirror, a separate test" + (value ? ": " + value : "") + ". " }), h("button", { type: "button", className: "tr-link", textContent: "Open Congress page", onclick: () => openCongress() }));
   }
-  function mirrorContent() {
-    const m = mirrorNow(); if (!m) return null;
-    const held = S.side.mirrorHold, t = held || S.side.mirrorSignal;
-    const x = (held ? m.holdings : m.signals).find((o) => o.ticker === t); if (!x) return null;
-    const filed = m.recent.filter((r) => r.ticker === t), names = x.members.length ? x.members : [...new Set(filed.filter((r) => r.side === "buy").map((r) => r.member))];
-    const filings = filed.map((r) => {
-      const a = toDate(r.traded), b = toDate(r.published), late = a && b ? Math.round((b - a) / 86400000) : null;
-      return `${r.member}${r.chamber ? " (" + r.chamber + ")" : ""}: ${r.side === "sell" ? "sold" : "bought"} ${day(r.traded)}, published ${day(r.published)}${late != null ? ", " + count(late, "day") + " later" : ""}`;
+  // the Congress page, on one stock when we know which
+  function openCongress(ticker) {
+    closeSide(); S.mode = "paper"; live.leave(); S.floor = "long"; S.tab = "congress"; view.scrollTop = 0; paint();
+    $("#tr-tabs [data-v=congress]").focus({ preventScroll: true });
+    load("long").then(() => {
+      const m = mirrorNow(); if (!m || !ticker || !S.on || tabNow() !== "congress") return;
+      const what = m.signals.some((x) => x.ticker === ticker) ? { mirrorSignal: ticker } : m.holdings.some((x) => x.ticker === ticker) ? { mirrorHold: ticker } : (m.influence || []).some((x) => x.ticker === ticker) ? { mirrorEffect: ticker } : null;
+      if (what) openSide(what);
     });
-    const rows = held ? [["Gain or loss", usd(x.pnl, 1)], ["Why", x.why], ["Bought", x.bought ? day(x.bought) : ""], ["Entry price", price(x.entry)], ["Price now", price(x.last)], ["Stop", price(x.stop)], ["Newest report published", x.newestFiling ? day(x.newestFiling) : ""]]
-      : [["Where it stands", x.note], ["In the last 45 days", x.buyers != null ? count(x.buyers, "member") + " reported buying, " + x.sellers + " selling" : ""], ["Newest trade", x.newestTrade ? day(x.newestTrade) : ""], ["Published", x.newestFiling ? day(x.newestFiling) : ""], ["Delay", x.delayDays != null ? count(x.delayDays, "day") + " from the trade to the report" : ""]];
-    rows.push(["Members", names.join("\n")], ["Latest reports", filings.join("\n")]);
-    return { title: t, sub: held ? "Congress mirror holding" : x.name, rows: rows.filter((r) => r[1]) };
   }
   function paintHolds() {
     const st = F().state, list = st ? st.holdings : [];
@@ -255,7 +246,7 @@
   }
   function sideContent() {
     if (S.side.item != null) return queueContent(S.side.item);
-    if (S.side.mirrorHold || S.side.mirrorSignal) return mirrorContent();
+    if (S.side.mirrorHold || S.side.mirrorSignal || S.side.mirrorEffect) return window.HQTradeCongress.content(mirrorNow(), S.side);
     if (S.side.desk != null) {
       const d = desksOf()[S.side.desk], rows = [];
       for (const list of recentIdeas(F().events)) { const e = [...list].reverse().find((x) => deskIndex(desksOf(), x.desk, x.step) === S.side.desk); if (e) rows.push([e.ticker + (e.result === "sold" ? " \u00b7 sale" : "") + (when(e.ts) ? " \u00b7 " + when(e.ts) : ""), e.text]); }
@@ -268,7 +259,17 @@
   function paintSide() {
     if (!S.side) return; const c = sideContent(); if (!c) return closeSide();
     if (!changed("side", c)) return;
-    $("#tr-sb").replaceChildren(h("h3", { textContent: c.title }), h("p", { textContent: c.sub }), h("dl", {}, ...c.rows.flatMap(([a, b]) => [h("dt", { textContent: a }), h("dd", { textContent: b })])));
+    $("#tr-sb").replaceChildren(h("h3", { textContent: c.title }), h("p", { textContent: c.sub }), h("dl", {}, ...c.rows.flatMap(([a, b]) => [h("dt", { textContent: a }), h("dd", { textContent: b })])), ...(c.more ? [h("details", { className: "tr-sidemore" }, h("summary", { textContent: c.more.label }), h("p", { textContent: c.more.text }))] : []), ...(c.chart ? [sideChart(c.chart)] : []));
+  }
+  function sideChart(want) { // one year of prices under the facts
+    const host = h("div", { className: "tr-sidechart" }), chart = window.HQTradeChart.mount(host);
+    chart.message("Loading the chart\u2026");
+    window.HQTradeChart.load(want.ticker, "1Y").then((d) => {
+      if (!host.isConnected) return;
+      if (!d.ok || !d.bars.length) return chart.message(d.ok ? d.note || "No price history." : d.err);
+      chart.show({ bars: d.bars, levels: window.HQTradeStocks.levels("short", want.entry != null ? { entry: want.entry, stop: want.stop, target: null } : null), tf: "1Y", name: want.ticker });
+    });
+    return h("div", {}, h("p", { className: "tr-asof", textContent: "Price over the last year" }), host);
   }
   let opener = null;
   function openSide(what) { opener = document.activeElement; S.side = what; delete S.memo.side; paintSide(); sideEl.classList.add("open"); $("#tr-x").focus({ preventScroll: true }); }
@@ -294,14 +295,16 @@
   $("#tr-resume-one").onclick = () => command(true, [S.floor]);
 
   // ---------- stocks and queue ----------
-  const stocks = window.HQTradeStocks.create($("#tr-stocks"));
+  const stocks = window.HQTradeStocks.create($("#tr-stocks"), { congress: (t) => openCongress(t) });
+  const congress = window.HQTradeCongress.create($("#tr-cong"), { open: (what) => openSide(what) });
   const live = window.HQTradeLive.create($("#tr-queue"), {
     details: (id) => openSide({ item: id }),
+    congress: (t) => openCongress(t),
     answer: async (floor, id, answer) => { const res = await hq.tradeAnswer({ floor, id, answer }); await load(floor); return res; },
   });
-  function setTab(t) { S.tab = t === "account" ? "account" : "stocks"; closeSide(); paint(); if (S.tab === "account") requestAnimationFrame(() => paintChart(true)); }
+  function setTab(t) { S.tab = ["account", "congress"].includes(t) ? t : "stocks"; closeSide(); view.scrollTop = 0; paint(); if (S.tab === "account") requestAnimationFrame(() => paintChart(true)); }
   $("#tr-tabs").onclick = (e) => { const v = e.target.dataset.v; if (v) setTab(v); };
-  $("#tr-tabs").onkeydown = (e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); setTab(tabNow() === "stocks" ? "account" : "stocks"); $("#tr-tabs [aria-selected=true]").focus(); } };
+  $("#tr-tabs").onkeydown = (e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); const l = tabs(); setTab(l[(l.indexOf(tabNow()) + (e.key === "ArrowRight" ? 1 : l.length - 1)) % l.length]); $("#tr-tabs [aria-selected=true]").focus(); } };
 
   // ---------- chat: the app's own chat, docked on the right, always on the Trade project's conversation ----------
   const panel = document.getElementById("tr-chat"), chatHost = document.getElementById("tr-chatb"), chatBtn = $("#tr-chatbtn");
@@ -359,7 +362,7 @@
     syncReplay(); paintHead();
     if (S.mode === "live") { paintLock(); live.paint(S.floor, F()); return paintSide(); }
     paintScene(); paintSide();
-    if (tabNow() === "stocks") stocks.paint(S.floor, F()); else { paintHolds(); paintMirror(); paintClosed(); paintChart(); }
+    if (tabNow() === "stocks") stocks.paint(S.floor, F()); else if (tabNow() === "congress") congress.paint(F()); else { paintHolds(); paintMirror(); paintClosed(); paintChart(); }
   }
   const seq = { short: 0, long: 0 };
   async function load(floor) {
@@ -382,7 +385,7 @@
     S.on = on; clearInterval(S.timer); clearInterval(S.poll); clearInterval(S.tick);
     if (!on) { closeSide(); live.leave(); syncChat(); if (room) room.show(false); return; }
     if (!room && window.HQTrade3D) { room = HQTrade3D.create(host, reduce); if (room && window.HQTheme) HQTheme.onAccent(() => { room.theme(); if (S.on) paintChart(true); }); }
-    S.note = null; S.memo = {}; if (room) room.show(true);
+    S.note = null; S.memo = {}; congress.reset(); if (room) room.show(true);
     $("#tr-team").hidden = !project();
     paint(); requestAnimationFrame(() => { place(); paintChart(true); syncChat(); }); FLOORS.forEach(load);
     S.timer = setInterval(step, 3200); S.poll = setInterval(() => FLOORS.forEach(load), 15000);
@@ -414,7 +417,7 @@
   }, true);
 
   window.HQTrade = {
-    show, setFloor, setMode, setTab, setChat, isTrade, openSide, closeSide, room: room_,
+    show, setFloor, setMode, setTab, setChat, isTrade, openCongress, openSide, closeSide, room: room_,
     open(floor) { if (floor) S.floor = floor; if (S.on) setFloor(S.floor); else window.HQView("trade"); },
     from(v) { if (v !== "trade") S.back = v; },
     hold(k) { S.hold = k; if (S.on) paintScene(); }, // screenshots and tests: freeze the replay on one step
