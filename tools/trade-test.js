@@ -18,6 +18,7 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
     // ---------- no Trade project ----------
     await ev(`HQView("home")`); await sleep(1200);
     ok(await ev(`document.querySelector('.hm-card[data-id="stonks"]').classList.contains("hidden")`), "no project: no TRADING FLOOR card");
+    ok(await ev(`document.querySelector('#tabs [data-view="trade"]').offsetWidth === 0`), "no project: no TRADING FLOOR tab");
     await ev(`HQView("hq")`); await key("F4"); await sleep(300);
     ok(await ev(`document.body.classList.contains("in-trade") === false && document.body.classList.contains("in-tower") === false`), "no project: F4 does nothing");
     await ev(`HQView("trade")`);
@@ -29,6 +30,9 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
     F.project(root, "Trade"); await reload(); await ev(`HQView("hq")`); await sleep(300);
     await key("F4"); await sleep(600);
     ok(await ev(`document.body.classList.contains("in-trade")`), "F4 opens the new floor");
+    await ev(`HQView("hq")`); await sleep(200); await click('#tabs [data-view="trade"]'); await sleep(600);
+    ok(await ev(`document.body.classList.contains("in-trade") && [...document.querySelectorAll("#tabs .on")].map(e=>e.textContent).join() === "TRADING FLOOR" && document.querySelector('#tabs [data-view="trade"]').offsetWidth > 0`), "the TRADING FLOOR tab opens it and lights up");
+    if (process.env.SHOT) { const b = T.app && require("electron").BrowserWindow.getAllWindows()[0]; fs.writeFileSync(process.env.SHOT, (await b.webContents.capturePage({ x: 0, y: 0, width: 1100, height: 130 })).toPNG()); }
     ok(await has("#tr-say", "Nothing to show yet"), "no data: quiet empty state");
     ok((await text("#tr-eq")) === "No balance yet" && !/\$\d/.test(await text("#trade-view")), "no data: no numbers anywhere");
     ok((await ev(`[...document.querySelectorAll(".tr-nm")].map(e=>e.textContent).join()`)) === "Scout,Bull and Bear,Tester,Risk,Trader", "five desks in order");

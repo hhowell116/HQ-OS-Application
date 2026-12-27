@@ -75,6 +75,7 @@ function projMenu(x, y, p) {
   const offd = (e) => { if (!m.contains(e.target)) off(); }; addEventListener("mousedown", offd, true); addEventListener("keydown", off, true);
 }
 function renderProjects() {
+  $('#tabs [data-view="trade"]').classList.toggle("hidden", !hasFloor());
   if (S.renId && document.querySelector("#projects .ren-in") === document.activeElement) return; // don't wipe the box while typing
   const box = $("#projects"); box.textContent = "";
   const live = window.HQActivity ? window.HQActivity.groups(S.projects) : { byProj: new Map() };
@@ -457,7 +458,7 @@ $("#add-form").onsubmit = async (e) => { e.preventDefault(); const i = $("#add-i
 document.querySelectorAll(".winbtns button").forEach((b) => (b.onclick = () => hq.win(b.dataset.w)));
 document.addEventListener("keydown", (e) => {
   if (e.key === "F1") { e.preventDefault(); return setView("hq"); }
-  if (e.key === "F4") { e.preventDefault(); if ((S.projects || []).some((p) => isTradeProj(p) || /^(stocks|stonks|trading)$/i.test(p.name))) goStonks(); return; }
+  if (e.key === "F4") { e.preventDefault(); if (hasFloor()) goStonks(); return; }
   if (e.key === "F5") { e.preventDefault(); return setView(document.body.classList.contains("in-nebula") ? "hq" : "home"); }
   if (e.key === "F2") { e.preventDefault(); return setView(document.body.classList.contains("in-tower") ? "hq" : "tower"); }
   if (document.body.classList.contains("in-tower") || document.body.classList.contains("in-trade")) return; // the tower and the trading floor handle their own keys
@@ -595,6 +596,7 @@ const isTradeProj = (p) => !!(window.HQTrade && HQTrade.isTrade(p));
 window.HQApp = () => S;
 function goStonks() { if ((S.projects || []).some(isTradeProj)) return setView("trade"); setView("tower"); if (window.HQTower) HQTower.go("stonks"); }
 window.HQGoStonks = goStonks;
+const hasFloor = () => (S.projects || []).some((p) => isTradeProj(p) || /^(stocks|stonks|trading)$/i.test(p.name));
 function setView(v, welcome) {
   if (v === "nebula") v = "home";
   const trade = v === "trade", was = document.body.classList;
@@ -607,7 +609,7 @@ function setView(v, welcome) {
   if (tw || trade) { const ae = document.activeElement; if (ae && ae.blur) ae.blur(); } else $("#input").focus();
 }
 window.HQView = setView;
-document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => setView(b.dataset.view)));
+document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => (b.dataset.view === "trade" ? goStonks() : setView(b.dataset.view))));
 
 // ---------- boot ----------
 (async function boot() {
