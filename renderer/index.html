@@ -43,8 +43,6 @@
     <div class="newproj hidden" id="newproj"><input id="newproj-name" type="text" maxlength="60" placeholder="New project name…  (Enter creates, Esc cancels)" spellcheck="false"><div class="np-err" id="newproj-err"></div></div>
     <div id="projects" class="projects"></div>
     <div class="panel-h sub rules-h" id="rules-open" title="Read the shared rules (F3)"><span>RULES</span><span class="spacer"></span><span class="rules-go">open ▸</span></div>
-    <div class="panel-h sub live-h"><span>LIVE AGENTS</span><span class="count zero" id="c-live">0</span><span class="spacer"></span><button class="ghost" id="live-room" title="Watch them in the tower (F2)">⛶</button></div>
-    <div id="live-ag" class="live-ag"></div>
   </aside>
 
   <section class="col center">
@@ -112,8 +110,10 @@
     <div id="p-next" class="list"></div>
     <div class="panel-h sub"><span>FILES IN PLAY</span><span class="count zero" id="c-files">0</span></div>
     <div id="files" class="files"></div>
-    <div class="panel-h sub"><span>TEAM BOARD</span></div>
-    <div id="p-board" class="list"></div>
+    <div class="live-box">
+      <div class="panel-h sub live-h"><span>LIVE AGENTS</span><span class="count zero" id="c-live">0</span><span class="spacer"></span><button class="ghost" id="live-room" title="Watch them in the tower (F2)">⛶</button></div>
+      <div id="live-ag" class="live-ag"></div>
+    </div>
   </aside>
 </main>
 

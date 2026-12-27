@@ -196,9 +196,6 @@ function renderDetail() {
   const pn = $("#p-next"); pn.textContent = ""; next.forEach((x) => pn.append(row(x, ""))); if (!next.length) pn.append(el("div", "none", d.todo.missing ? "No tasks yet. Add one below." : "Next list is clear."));
   $("#c-wait").textContent = wait.length; $("#c-wait").classList.toggle("zero", !wait.length);
   $("#c-next").textContent = next.length; $("#c-next").classList.toggle("zero", !next.length);
-  const pb = $("#p-board"); pb.textContent = "";
-  d.board.forEach((a) => { const b = el("div", "brd" + (a.working ? " on" : "")); b.append(el("span", "at", a.updated), el("div", "an", a.name), el("div", "", a.working ? a.task : a.last)); pb.append(b); });
-  if (!d.board.length) pb.append(el("div", "none", "No Agent Activity board."));
 }
 // ---------- agents + usage ----------
 function renderAgents() {
@@ -581,7 +578,7 @@ function renderFiles(crew) {
   $("#c-files").textContent = list.length; $("#c-files").classList.toggle("zero", !list.length);
 }
 hq.on("crew", (c) => { renderFiles(c); renderLive(c); });
-// ---------- live agents panel (bottom-left): everyone working right now; click one to open the tower ----------
+// ---------- live agents panel (bottom-right): everyone working right now; click one to open the tower ----------
 function renderLive(crew) {
   S.crew = crew; const box = $("#live-ag"); box.textContent = "";
   const order = { running: 0, stalled: 1 }; const list = crew.slice().sort((a, b) => (order[a.status] || 0) - (order[b.status] || 0) || (b.start || 0) - (a.start || 0));
