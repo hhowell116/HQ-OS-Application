@@ -2,8 +2,8 @@
 // the right. Facts open on click. Everything comes from watch.json as cleaned by trade-ipc.js.
 (function () {
   "use strict";
-  const { h, sv, usd, price, pct, tone, when, stale } = window.HQTradeUI;
-  const STATUS = { thinking: "Thinking", waiting: "Waiting", held: "Held", close: "Close", watching: "Watching", passed: "Passed" };
+  const { h, sv, usd, price, pct, tone, when, stale, avgName } = window.HQTradeUI;
+  const STATUS = { thinking: "Thinking", waiting: "Waiting", held: "Held", close: "Almost", watching: "Watching", passed: "Passed" };
   const ORDER = Object.keys(STATUS), TFS = ["1D", "5D", "1M", "1Y"], FIRST = 8;
 
   function spark(values) {
@@ -13,8 +13,10 @@
   }
   const testerText = (t) => (t ? (t.wonPct != null ? `Made money in ${Math.round(t.wonPct)}% of ${t.cases} past cases` : `${t.cases} past cases`) + (t.avg != null ? `, ${t.avg > 0 ? "+" : t.avg < 0 ? "\u2212" : ""}${Math.abs(t.avg).toFixed(2)}% on average after costs.` : ".") : "");
   // a long term plan has no target and no fixed stop: its "stop" is the average it has to stay above
-  const noStop = (floor, p) => floor === "long" && !!p && p.target == null;
-  const planText = (p, floor) => (p ? [p.dollars != null ? "Buy " + usd(p.dollars) : "", "entry near " + price(p.entry), noStop(floor, p) ? "no fixed stop" : "stop " + price(p.stop), p.target != null ? "target " + price(p.target) : "", p.maxLoss != null ? "most it can lose " + usd(p.maxLoss) + (noStop(floor, p) ? ", all of it" : "") : ""].filter(Boolean).join(" \u00b7 ") : "");
+  // (a Congress mirror plan has no target either, but its stop is a real one)
+  const noStop = (floor, p, source) => source !== "mirror" && floor === "long" && !!p && p.target == null;
+  const lossName = (none) => (none ? "Amount at risk" : "Loss if the stop hits");
+  const planText = (p, floor) => (p ? [p.dollars != null ? "Buy " + usd(p.dollars) : "", "entry near " + price(p.entry), noStop(floor, p) ? "no fixed stop" : "stop " + price(p.stop), p.target != null ? "target " + price(p.target) : "", p.maxLoss != null ? lossName(noStop(floor, p)).toLowerCase() + " " + usd(p.maxLoss) : ""].filter(Boolean).join(" \u00b7 ") : "");
   const levels = (floor, p, stop) => (p ? [["entry", p.entry], ["stop", stop === false ? null : p.stop], ["target", p.target]].filter((x) => x[1] != null).map(([k, v]) => ({ kind: k, v, name: k === "stop" && noStop(floor, p) ? "Sell line" : "" })) : []);
 
   function create(root) {
@@ -27,8 +29,9 @@
     const tfRow = h("div", { className: "tr-seg tr-tf", role: "group" }, ...TFS.map((t) => h("button", { type: "button", textContent: t, onclick: () => { tfs[floor] = t; paint(floor, data); } })));
     tfRow.setAttribute("aria-label", "Chart range");
     const kindBtn = h("button", { type: "button", className: "tr-link", onclick: () => { kind = kind === "line" ? "candles" : "line"; drawn = ""; paint(floor, data); } });
+    const key = h("span", { className: "tr-avgkey" }, h("i"), h("span"));
     const host = h("div", { className: "tr-chartbox" }), asof = h("p", { className: "tr-asof" }), note = h("p", { className: "tr-why" }), more2 = h("div", { className: "tr-facts" });
-    const right = h("div", { className: "tr-detail" }, head, h("div", { className: "tr-tools" }, tfRow, kindBtn), host, asof, note, more2);
+    const right = h("div", { className: "tr-detail" }, head, h("div", { className: "tr-tools" }, tfRow, kindBtn, key), host, asof, note, more2);
     const empty = h("p", { className: "tr-empty", textContent: "No stocks are on this floor\u2019s list." });
     root.replaceChildren(left, right, empty);
     const chart = window.HQTradeChart.mount(host);
@@ -95,24 +98,27 @@
       if (s.for.length || s.against.length) facts.push(section("sides", "For and against" + (s.score ? `: ${s.score.bull} for, ${s.score.bear} against` : ""), [h("h4", { textContent: "For" }), ul(s.for.length ? s.for : ["Nothing."]), h("h4", { textContent: "Against" }), ul(s.against.length ? s.against : ["Nothing."])]));
       if (s.tester) facts.push(section("tester", "This kind of trade, in the past", [h("p", { textContent: testerText(s.tester) })]));
       if (s.filings) facts.push(section("filings", "Filings", [h("p", { textContent: s.filings })]));
+      if (s.mirror) facts.push(section("mirror", "Congress mirror", [h("p", { textContent: s.mirror })]));
       more2.replaceChildren(...facts);
     }
 
     function levelsFor(s) {
       return levels(floor, s.plan || ((data.state && data.state.holdings) || []).find((x) => x.ticker === s.ticker));
     }
+    function keyLine(name) { key.hidden = !name; key.lastChild.textContent = name || ""; }
     async function paintChart() {
       const s = chosen(); if (!s || !root.clientWidth) return; // loaded only when it is on screen
       const tf = tfs[floor], key = floor + "|" + s.ticker + "|" + tf, market = data.watch.market;
-      if (key !== want) { want = key; drawn = ""; chart.message("Loading the chart\u2026"); asof.textContent = ""; asof.classList.remove("old"); }
+      if (key !== want) { want = key; drawn = ""; keyLine(); chart.message("Loading the chart\u2026"); asof.textContent = ""; asof.classList.remove("old"); }
       const d = await window.HQTradeChart.load(s.ticker, tf);
       if (key !== want) return; // another stock or range was picked meanwhile
-      if (!d.ok || !d.bars.length) { drawn = ""; asof.textContent = ""; return chart.message(d.ok ? d.note || "There is no price history for this range." : d.err); }
+      if (!d.ok || !d.bars.length) { drawn = ""; asof.textContent = ""; keyLine(); return chart.message(d.ok ? d.note || "There is no price history for this range." : d.err); }
       const now = chosen(); if (!now) return;
       const levels = levelsFor(now), sig = JSON.stringify([key, kind, levels, d.asOf, d.bars.length, d.bars[d.bars.length - 1].c]);
       const old = stale(d.asOf, market) || !!d.note;
       asof.classList.toggle("old", old);
       asof.textContent = [old ? "Old data." : "", d.note || "", d.asOf ? "Prices as of " + when(d.asOf) + "." : ""].filter(Boolean).join(" ");
+      keyLine(d.avg ? avgName(tf, d.bars[d.bars.length - 1].t) : "");
       if (sig !== drawn) { drawn = sig; chart.show({ bars: d.bars, avg: d.avg, levels, kind, tf, name: s.ticker }); }
     }
 
@@ -127,5 +133,5 @@
     return { paint, reset() { memo = ""; drawn = ""; }, redraw() { drawn = ""; if (data) paintChart(); } };
   }
 
-  window.HQTradeStocks = { create, testerText, planText, noStop, levels };
+  window.HQTradeStocks = { create, testerText, planText, noStop, lossName, levels };
 })();

@@ -92,7 +92,7 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
     ok(await until(`document.querySelectorAll(".tr-row").length === 8`, 12000), "stocks: first 8 shown");
     ok(await ev(`document.querySelector("#trade-view").dataset.tab === "stocks" && !document.querySelector("#tr-tabs").hidden && document.querySelector("#tr-older").hidden`), "stocks tab is the default");
     const floorText = () => ev(`[...document.querySelectorAll("#tr-floor button")].map(b => b.textContent).join(" | ")`);
-    ok((await floorText()) === "Short term floor3 | Go to Long term \u21921", "floor buttons name this floor and where the other goes, with waiting counts: " + await floorText());
+    ok((await floorText()) === "Short term floor3 | Go to Long term \u21922", "floor buttons name this floor and where the other goes, with waiting counts: " + await floorText());
     ok((await text("#tr-livebadge")) === "3", "Live button badge");
     const order = () => ev(`[...document.querySelectorAll(".tr-row b")].map(b => b.textContent).join()`);
     ok((await order()) === "AMD,SMH,XLE,NVDA,AAPL,MSFT,META,JPM", "sorted by status, then how near: " + await order());
@@ -140,7 +140,7 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
     await click('#tr-mode [data-v="live"]'); await sleep(600);
     ok((await ev(`[...document.querySelectorAll(".tr-q")].map(c => c.dataset.id).join()`)) === "s-AMD,s-SMH,s-XLE", "three cards, oldest first");
     ok(await has("#tr-queue", "Yes saves your answer. It does not buy anything yet."), "the Yes line is shown");
-    ok(await has(".tr-q", "Most it can lose") && (await has(".tr-q", "min left")), "card: buy, stop, most to lose, time left");
+    ok(await has(".tr-q", "Loss if the stop hits") && (await has(".tr-q", "min left")), "card: buy, stop, most to lose, time left");
     ok(await until(`${card("s-AMD", ".tr-mini path.price")} !== null`), "card has a small chart");
     ok((await ev(`!document.activeElement.classList.contains("tr-yes")`)), "Yes is not focused");
     await ev(`${card("s-AMD", ".tr-yes")}.focus()`);
@@ -185,6 +185,45 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
     F.write(trade("data", "short", "watch.json"), JSON.stringify({ v: 1, stocks: [null, 7, { ticker: "../x" }, { ticker: "OK", price: "1", checks: "no", for: 3, spark: ["a"], plan: { entry: "x" } }] })); await sleep(2600);
     ok((await order()) === "OK" && T.errors.length === 0, "wrong types in the watch list are ignored");
     F.v2(root, "short");
+
+    // ---------- wording, average line, chat dot ----------
+    await ev(`HQTrade.setFloor("short"); HQTrade.setTab("stocks")`); await sleep(600);
+    ok((await ev(`[...document.querySelectorAll(".trs-none, .tr-stat.st-close")].map(e => e.textContent)[0]`)) === "Almost", "status reads Almost, not Close");
+    await ev(`[...document.querySelectorAll(".tr-tools button")].find(b => b.textContent === "1D").click()`);
+    ok(await has(".tr-avgkey", "Average price today"), "the average line is named (day)");
+    await ev(`[...document.querySelectorAll(".tr-tools button")].find(b => b.textContent === "1Y").click()`);
+    ok(await has(".tr-avgkey", "Average of the last 50 days"), "and named for the long ranges");
+    await click('#tr-mode [data-v="live"]'); await sleep(400);
+    ok((await has(".tr-q", "Loss if the stop hits")) && !(await text("#trade-view")).includes("Most it can lose"), "cards: loss if the stop hits");
+    await click(".tr-q .tr-link"); ok((await text("#tr-sb")).split("A sudden price jump can lose more.").length === 2, "full detail says a jump can lose more, once"); await click("#tr-x");
+    ok(!(await ev(`!!document.querySelector(".tr-tag")`)), "no Congress tag on the other bot's buys");
+    await click('#tr-mode [data-v="paper"]');
+    await ev(`HQTrade.setChat(false); HQTowerChat.unread.add("trade")`);
+    ok(await until(`!document.querySelector("#tr-chatbtn .tr-dot").hidden`), "Chat button shows an unread dot");
+    await click("#tr-chatbtn"); await until(`HQDock.owner() === "trade"`);
+    ok(await until(`document.querySelector("#tr-chatbtn .tr-dot").hidden && !HQTowerChat.unread.has("trade")`), "opening the chat clears it");
+    await click("#tr-chatbtn");
+
+    // ---------- Congress mirror ----------
+    await ev(`HQTrade.setTab("account")`); await sleep(300);
+    ok(await ev(`document.querySelector("#tr-mirror").hidden`), "mirror: never on the Short floor");
+    F.v2(root, "long"); await ev(`HQTrade.setFloor("long")`);
+    ok(await has("#tr-mirror", "$5,062 \u00b7 +$31 against the S&P 500", 10000), "mirror: value against the S&P 500");
+    ok((await ev(`document.querySelectorAll("#tr-mirror .tr-hold").length`)) === 7 && (await ev(`!!(document.querySelector("#tr-holds").compareDocumentPosition(document.querySelector("#tr-mirror")) & 4)`)), "mirror: 2 holdings and 5 signals, below the floor's holdings");
+    await ev(`[...document.querySelectorAll("#tr-mirror .tr-hold")].find(b => b.textContent.startsWith("GE")).click()`);
+    ok((await has("#tr-sb", "Member One (Senate): bought")) && (await has("#tr-sb", "28 days from the trade to the report")) && (await has("#tr-sb", "published")), "mirror: members, trade date, published date and delay"); await click("#tr-x");
+    await click('#tr-tabs [data-v="stocks"]'); await ev(`[...document.querySelectorAll(".tr-row")].find(r => r.textContent.startsWith("GE")).click()`);
+    ok(await has(".tr-facts", "Congress mirror: 4 members"), "mirror: the stock's fact");
+    await click('#tr-mode [data-v="live"]'); await sleep(400);
+    ok((await ev(`[...document.querySelectorAll(".tr-q")].filter(c => c.querySelector(".tr-tag")).map(c => c.dataset.id).join()`)) === "m-ORCL", "mirror: tag on its queue item only");
+    ok((await ev(`document.querySelector('.tr-q[data-id="m-ORCL"] dl').textContent`)) === "Buy$1,000Stop$152.40Loss if the stop hits$200" && (await ev(`document.querySelector('.tr-q[data-id="l-GE"] dl').textContent`)) === "Buy$1,000StopNo fixed stopAmount at risk$1,000", "mirror has a real stop; a plain long plan has an amount at risk");
+    await click('#tr-mode [data-v="paper"]'); await click('#tr-tabs [data-v="account"]');
+    const mfile = trade("data", "long", "mirror.json");
+    F.write(mfile, JSON.stringify(F.mirror({ source: { ok: false, note: "The filing list could not be read today.", asOf: null }, holdings: [{ ticker: "../x" }, null], signals: 4, recent: [{ ticker: "GE", member: evil }] })));
+    ok(await has("#tr-mirror", "could not be read today", 10000) && (await ev(`!window.__pwn && document.querySelectorAll("#tr-mirror .tr-hold").length === 0`)), "mirror: source problem shows its note; wrong types ignored");
+    fs.rmSync(mfile);
+    ok(await until(`document.querySelector("#tr-mirror").hidden && !document.querySelector("#tr-mirror").textContent`), "mirror: no file, nothing shown");
+    await ev(`HQTrade.setFloor("short"); HQTrade.setTab("stocks")`); F.v2(root, "short"); await sleep(400);
 
     // ---------- docked chat ----------
     const where = () => ev(`(() => { const c = document.querySelector("#console"), p = c.parentElement; return [p.id || p.className, document.querySelectorAll("#console").length, HQDock.owner(), HQApp().cur].join() })()`);

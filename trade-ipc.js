@@ -2,7 +2,7 @@
 // files for the floor screen and runs the stop / resume / answer / chart commands. No Trade project = everything here
 // stays quiet. There is deliberately no live-trading call of any kind: "answer" only records a yes or no.
 const fs = require("fs"), path = require("path"), cp = require("child_process");
-const FLOORS = ["short", "long"], FILES = ["state.json", "events.jsonl", "equity.json", "watch.json", "queue.json", "trades.json"];
+const FLOORS = ["short", "long"], FILES = ["state.json", "events.jsonl", "equity.json", "watch.json", "queue.json", "trades.json", "mirror.json"];
 const ANSWERS = ["yes", "no"], TFS = ["1D", "5D", "1M", "1Y"], TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/, ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/;
 const WATCH = ["thinking", "waiting", "held", "close", "watching", "passed"], QUEUE = ["waiting", "approved", "declined", "expired"];
 
@@ -74,6 +74,7 @@ module.exports = ({ ipcMain, app, getSettings, send }) => {
     const p = obj(x.plan), t = obj(x.tester);
     return {
       for: list(x.for, 8), against: list(x.against, 8), filings: str(x.filings, 600),
+      mirror: typeof x.mirror === "string" ? x.mirror.slice(0, 400) : "",
       plan: p && num(p.entry) != null && num(p.stop) != null ? { entry: p.entry, stop: p.stop, target: num(p.target), dollars: num(p.dollars), maxLoss: num(p.maxLoss) } : null,
       tester: t && num(t.cases) != null ? { cases: t.cases, wonPct: num(t.wonPct), avg: num(t.avg) } : null,
     };
@@ -91,13 +92,24 @@ module.exports = ({ ipcMain, app, getSettings, send }) => {
     if (!obj(j) || j.v !== 1 || !Array.isArray(j.items)) return null;
     return { updatedAt: tm(j.updatedAt), items: j.items.filter((x) => obj(x) && typeof x.id === "string" && ID.test(x.id) && ticker(x.ticker) && x.side === "buy" && QUEUE.includes(x.status)).slice(-100).map((x) => Object.assign({
       id: x.id, ticker: x.ticker, name: str(x.name, 80), status: x.status, createdAt: tm(x.createdAt), expiresAt: tm(x.expiresAt), answeredAt: tm(x.answeredAt),
-      reason: str(x.reason), why: str(x.why), priceThen: num(x.priceThen), priceNow: num(x.priceNow),
+      source: x.source === "mirror" ? "mirror" : "", reason: str(x.reason), why: str(x.why), priceThen: num(x.priceThen), priceNow: num(x.priceNow),
     }, extras(x))) };
   }
   const cleanTrades = (j) => (Array.isArray(j) ? j.filter((t) => obj(t) && ticker(t.ticker) && num(t.pnl) != null).slice(-60).reverse().map((t) => ({ ticker: t.ticker, pnl: t.pnl, entry: num(t.entry), exit: num(t.exit), exitTs: tm(t.exitTs), reason: str(t.reason, 80) })) : null);
+  // the Congress mirror (long floor): its own paper money, shown apart
+  function cleanMirror(j) {
+    if (!obj(j) || j.v !== 1 || !obj(j.source)) return null;
+    const rows = (v, n) => arr(v).filter((x) => obj(x) && ticker(x.ticker)).slice(0, n);
+    return {
+      updatedAt: tm(j.updatedAt), equity: num(j.equity), startEquity: num(j.startEquity), vsSpy: num(j.vsSpy), source: { ok: j.source.ok === true, note: str(j.source.note, 300), asOf: tm(j.source.asOf) },
+      holdings: rows(j.holdings, 10).map((h) => ({ ticker: h.ticker, why: str(h.why), bought: str(h.bought, 40), newestFiling: str(h.newestFiling, 40), pnl: num(h.pnl), cost: num(h.cost), qty: num(h.qty), entry: num(h.entry), last: num(h.last), stop: num(h.stop), members: list(h.members, 30) })),
+      signals: rows(j.signals, 20).map((s) => ({ ticker: s.ticker, name: str(s.name, 80), buyers: num(s.buyers), sellers: num(s.sellers), newestTrade: str(s.newestTrade, 40), newestFiling: str(s.newestFiling, 40), delayDays: num(s.delayDays), status: str(s.status, 20), note: str(s.note, 300), members: list(s.members, 30) })),
+      recent: rows(j.recent, 30).map((r) => ({ ticker: r.ticker, member: str(r.member, 80), chamber: str(r.chamber, 20), side: str(r.side, 12), amount: str(r.amount, 60), traded: str(r.traded, 40), published: str(r.published, 40) })),
+    };
+  }
   const last = {}; // last good state per file path, so one bad read does not blank the screen
   function read(floor) {
-    const d = tradeDir(), out = { floor, project: !!d, engine: !!script(), running: !!child, state: null, events: [], equity: [], watch: null, queue: null, trades: [], bad: [] };
+    const d = tradeDir(), out = { floor, project: !!d, engine: !!script(), running: !!child, state: null, events: [], equity: [], watch: null, queue: null, trades: [], mirror: null, bad: [] };
     if (!d) return out;
     const at = (n) => path.join(d, "data", floor, n);
     const load = (name, fn, tail) => {
@@ -113,6 +125,7 @@ module.exports = ({ ipcMain, app, getSettings, send }) => {
     // an older engine writes none of these three
     out.watch = load("watch.json", (t) => cleanWatch(JSON.parse(t))) || null;
     out.queue = load("queue.json", (t) => cleanQueue(JSON.parse(t))) || null;
+    if (floor === "long") out.mirror = load("mirror.json", (t) => cleanMirror(JSON.parse(t))) || null;
     out.trades = load("trades.json", (t) => cleanTrades(JSON.parse(t))) || [];
     return out;
   }
@@ -159,7 +172,7 @@ module.exports = ({ ipcMain, app, getSettings, send }) => {
 
   // chart: the engine prints cached bars. Kept here for a minute, at most two engine calls at a time.
   const charts = new Map(), queued = []; let busy = 0;
-  const known = (t) => FLOORS.some((f) => { const d = read(f); return [d.watch && d.watch.stocks, d.queue && d.queue.items, d.state && d.state.holdings].some((l) => (l || []).some((x) => x.ticker === t)); });
+  const known = (t) => FLOORS.some((f) => { const d = read(f); return [d.watch && d.watch.stocks, d.queue && d.queue.items, d.state && d.state.holdings, d.mirror && d.mirror.holdings].some((l) => (l || []).some((x) => x.ticker === t)); });
   function cleanChart(t, tf, out) {
     let j; try { j = JSON.parse(out.trim()); } catch (e) { try { j = JSON.parse(out.trim().split("\n").pop()); } catch (x) { return { ok: false, err: "The engine sent no chart." }; } }
     if (!obj(j) || j.ticker !== t || j.tf !== tf || !Array.isArray(j.bars)) return { ok: false, err: str(obj(j) && j.error, 160) || "The engine sent no chart." };

@@ -18,7 +18,9 @@
   const age = (v) => { const d = toDate(v); return d ? Date.now() - d : Infinity; };
   // old = more than 20 minutes behind while the market is open, or older than a long weekend
   const stale = (asOf, market) => !!toDate(asOf) && (age(asOf) > 4 * 86400000 || (market === "open" && age(asOf) > 20 * 60000));
-  window.HQTradeUI = { h, sv, usd, price, pct, tone, toDate, day, clock, when, age, stale };
+  // what the second line on a price chart is (engine lib/chart.js): the day's average traded price so far, or the 50 day average close
+  const avgName = (tf, lastT) => (tf === "1D" ? "Average price " + (new Date(lastT).toDateString() === new Date().toDateString() ? "today" : "that day") : tf === "5D" ? "Average price, restarting each day" : "Average of the last 50 days");
+  window.HQTradeUI = { avgName, h, sv, usd, price, pct, tone, toDate, day, clock, when, age, stale };
 
   // ---------- bars: cached for a minute, one request per stock and range ----------
   const cache = new Map();
@@ -90,10 +92,10 @@
     }
 
     function read(i) {
-      if (!plot || mini) return; at = Math.max(0, Math.min(plot.n - 1, i)); const q = M.bars[at];
+      if (!plot || mini) return; at = Math.max(0, Math.min(plot.n - 1, i)); const bars = M.bars, q = bars[at];
       const rows = [h("span", {}, "Close ", h("b", { textContent: price(q.c) })), h("span", { textContent: `Open ${price(q.o)}` }), h("span", { textContent: `High ${price(q.h)} \u00b7 Low ${price(q.l)}` })];
       if (q.v != null) rows.push(h("span", { textContent: "Shares traded " + q.v.toLocaleString("en-US") }));
-      if (M.avg && M.avg[at] != null) rows.push(h("span", { textContent: `${M.tf === "1D" || M.tf === "5D" ? "Day average" : "50 day average"} ${price(M.avg[at])}` }));
+      if (M.avg && M.avg[at] != null) rows.push(h("span", { textContent: `${avgName(M.tf, bars[bars.length - 1].t)} ${price(M.avg[at])}` }));
       tip.replaceChildren(h("span", { textContent: stamp(q.t, M.tf) }), ...rows); tip.style.opacity = 1;
       const px = plot.x(at); tip.style.left = Math.max(0, px > plot.W / 2 ? px - tip.offsetWidth - 12 : px + 12) + "px";
       const c = svg.querySelector(".cross"); c.setAttribute("x1", px); c.setAttribute("x2", px); c.setAttribute("opacity", 1);

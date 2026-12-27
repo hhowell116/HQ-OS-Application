@@ -123,11 +123,25 @@ const QUEUE = {
   long: () => [item("long", "GE")],
 };
 const TRADES = [["META", 44.1, "target"], ["XLK", -12.4, "stop"], ["JPM", 6.3, "end of day"], ["AMD", -8.2, "end of day"]].map(([ticker, pnl, reason], i) => ({ ticker, pnl, reason, entry: 100, exit: 100 + pnl / 10, qty: 10, exitTs: new Date(Date.now() - (4 - i) * 86400000).toISOString() }));
+const ago = (d) => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10);
+function mirror(over) {
+  const names = ["Member One", "Member Two", "Member Three"];
+  return Object.assign({ v: 1, updatedAt: new Date().toISOString(), equity: 5062, startEquity: 5000, vsSpy: 31, source: { ok: true, note: "", asOf: new Date().toISOString() },
+    holdings: [["ORCL", 44, 182.5, 190.5], ["UNH", -12, 331, 327]].map(([ticker, pnl, entry, last]) => ({ ticker, pnl, why: "3 members of Congress reported buying it.", bought: ago(20), cost: 1000, qty: 1000 / entry, entry, last, stop: entry * 0.8, target: null, members: names, newestFiling: ago(22) })),
+    signals: [["GE", "GE Aerospace", 4, "buying", "It is bought at the next open."], ["ORCL", "Oracle", 3, "held", "We own it on paper."], ["NVDA", "Nvidia", 3, "full", "Not bought: we already have 5 stocks."], ["AAPL", "Apple", 2, "skipped", "Not bought: it trades too thinly."], ["MSFT", "Microsoft", 2, "waiting", "Sold recently."], ["AMZN", "Amazon", 2, "full", "Not bought."]]
+      .map(([ticker, name, buyers, status, note]) => ({ ticker, name, buyers, sellers: 1, newestTrade: ago(31), newestFiling: ago(3), delayDays: 28, status, note })),
+    recent: names.map((member, i) => ({ member, chamber: i ? "House" : "Senate", ticker: "GE", side: "buy", amount: "$1,001 - $15,000", traded: ago(31 + i * 4), published: ago(3 + i) })) }, over || {});
+}
 const queue = (root, floor, items) => write(path.join(root, "Trade", "data", floor, "queue.json"), JSON.stringify({ v: 1, floor, updatedAt: new Date().toISOString(), items }));
 // what an engine that knows V2 writes on top of data()
 function v2(root, floor) {
   const d = path.join(root, "Trade", "data", floor);
   write(path.join(d, "watch.json"), JSON.stringify(watch(floor))); queue(root, floor, QUEUE[floor]()); write(path.join(d, "trades.json"), JSON.stringify(TRADES));
+  if (floor === "long") {
+    write(path.join(d, "mirror.json"), JSON.stringify(mirror()));
+    const w = watch(floor); w.stocks.find((s) => s.ticker === "GE").mirror = "Congress mirror: 4 members reported buying and 1 selling in the last 45 days."; write(path.join(d, "watch.json"), JSON.stringify(w));
+    queue(root, floor, QUEUE.long().concat(item("long", "ORCL", { id: "m-ORCL", name: "Oracle", source: "mirror", createdAt: new Date().toISOString(), plan: { entry: 190.5, stop: 152.4, target: null, dollars: 1000, maxLoss: 200 }, why: "3 members of Congress reported buying it. The newest trade is 31 days old." })));
+  }
 }
 const project = (root, name) => write(path.join(root, name, "Notes", name + " To-Do.md"), "# " + name + " To-Do\n\n## Next\n");
 const engine = (root) => write(path.join(root, "Trade", "engine", "run.js"), ENGINE);
@@ -162,4 +176,4 @@ async function boot(prefix, setup) {
   const until = async (code, ms = 8000) => { const t = Date.now(); for (;;) { try { if (await ev(code)) return true; } catch (e) {} if (Date.now() - t > ms) return false; await sleep(150); } };
   return { app, win, wc, root, tmp, errors, sleep, ev, until, size };
 }
-module.exports = { boot, chat, project, engine, data, v2, queue, item, watch, state, write };
+module.exports = { mirror, boot, chat, project, engine, data, v2, queue, item, watch, state, write };

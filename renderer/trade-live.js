@@ -15,7 +15,7 @@
     const min = Math.floor((d - now) / 60000);
     return min < 0 ? "Time is up" : min < 1 ? "Under a minute left" : min < 120 ? min + " min left" : "Open until " + when(d);
   }
-  const byHand = (it, floor) => { const p = it.plan; return p ? `To place it by hand: buy ${p.dollars != null ? usd(p.dollars) + " of " : ""}${it.ticker} near ${price(p.entry)}${window.HQTradeStocks.noStop(floor, p) ? ". There is no fixed stop" : ", stop " + price(p.stop)}${p.target != null ? ", target " + price(p.target) : ""}.` : ""; };
+  const byHand = (it, floor) => { const p = it.plan; return p ? `To place it by hand: buy ${p.dollars != null ? usd(p.dollars) + " of " : ""}${it.ticker} near ${price(p.entry)}${window.HQTradeStocks.noStop(floor, p, it.source) ? ". There is no fixed stop" : ", stop " + price(p.stop)}${p.target != null ? ", target " + price(p.target) : ""}.` : ""; };
 
   // ctx: { answer(floor, id, "yes"|"no") -> {ok, err}, details(id) }
   function create(root, ctx) {
@@ -47,6 +47,7 @@
       };
       const c = { item: it, chartKey: "" };
       c.time = h("span", { className: "tr-time" });
+      const tag = it.source === "mirror" ? [h("i", { className: "tr-tag", textContent: "Congress", title: "From the Congress mirror, which has its own paper money" })] : [];
       c.host = h("div", { className: "tr-mini" });
       c.asof = h("p", { className: "tr-asof" });
       c.facts = h("dl", {}); c.why = h("p", { className: "tr-why" });
@@ -54,7 +55,7 @@
       c.acts = h("div", { className: "tr-acts" }, c.no, c.yes);
       c.result = h("p", { className: "tr-result", hidden: true }); c.result.setAttribute("role", "status");
       c.more = h("button", { type: "button", className: "tr-link", textContent: "Full detail", onclick: (e) => { e.stopPropagation(); ctx.details(c.item.id); } });
-      c.el = h("article", { className: "tr-q" }, h("header", {}, h("b", { textContent: it.ticker }), h("span", { textContent: it.name }), c.time), c.host, c.asof, c.facts, c.why, h("div", { className: "tr-slot" }, c.acts, c.result), c.more);
+      c.el = h("article", { className: "tr-q" }, h("header", {}, h("b", { textContent: it.ticker }), h("span", { textContent: it.name }), c.time), c.host, h("div", { className: "tr-asofrow" }, c.asof, ...tag), c.facts, c.why, h("div", { className: "tr-slot" }, c.acts, c.result), c.more);
       c.el.dataset.id = it.id;
       c.el.onclick = (e) => { if (!e.target.closest("button") && !getSelection().toString()) ctx.details(c.item.id); };
       c.chart = window.HQTradeChart.mount(c.host, { mini: true });
@@ -69,7 +70,7 @@
       if (c.chartKey !== mine) return;
       if (!d.ok || !d.bars.length) { c.asof.textContent = ""; return c.chart.message(d.ok ? d.note || "No price history." : d.err); }
       const p = it.plan;
-      c.chart.show({ bars: d.bars, levels: window.HQTradeStocks.levels(floor, p && { entry: p.entry, stop: p.stop, target: null }), tf, name: it.ticker });
+      c.chart.show({ bars: d.bars, levels: window.HQTradeStocks.levels(it.source === "mirror" ? "short" : floor, p && { entry: p.entry, stop: p.stop, target: null }), tf, name: it.ticker });
       const old = stale(d.asOf, data && data.state && data.state.market) || !!d.note;
       c.asof.classList.toggle("old", old);
       c.asof.textContent = d.asOf ? (old ? "Old data, as of " : "As of ") + when(d.asOf) : "";
@@ -77,8 +78,8 @@
 
     function paintCard(c, broken) {
       const it = c.item, key = floor + "|" + it.id, now = Date.now(), p = it.plan, status = shownAs(it, now), live = status === "waiting", busy = sending.has(key);
-      const none = window.HQTradeStocks.noStop(floor, p);
-      const facts = [["Buy", p && p.dollars != null ? usd(p.dollars) : "not set"], ["Stop", none ? "No fixed stop" : p ? price(p.stop) : "not set"], ["Most it can lose", p && p.maxLoss != null ? (none ? "All " : "") + usd(p.maxLoss) : "not set"]];
+      const none = window.HQTradeStocks.noStop(floor, p, it.source);
+      const facts = [["Buy", p && p.dollars != null ? usd(p.dollars) : "not set"], ["Stop", none ? "No fixed stop" : p ? price(p.stop) : "not set"], [window.HQTradeStocks.lossName(none), p && p.maxLoss != null ? usd(p.maxLoss) : "not set"]];
       const sig = JSON.stringify(facts);
       if (c.sig !== sig) { c.sig = sig; c.facts.replaceChildren(...facts.map(([a, b]) => h("div", {}, h("dt", { textContent: a }), h("dd", { textContent: b })))); }
       c.why.textContent = it.why;

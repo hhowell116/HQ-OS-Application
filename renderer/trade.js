@@ -15,7 +15,7 @@
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
   const S = { on: false, floor: "short", mode: "paper", data: { short: null, long: null }, replay: { key: "", ideas: [], i: 0, k: 0 }, hold: null, timer: 0, poll: 0, side: null, table: false, ci: null, plot: null, memo: {}, note: null, busy: false, back: "home", tab: "stocks", tick: 0,
     chat: (() => { try { return localStorage.getItem(CHAT_KEY) === "1"; } catch (e) { return false; } })() };
-  const F = () => S.data[S.floor] || { project: true, engine: false, running: false, state: null, events: [], equity: [], watch: null, queue: null, trades: [], bad: [], loading: true };
+  const F = () => S.data[S.floor] || { project: true, engine: false, running: false, state: null, events: [], equity: [], watch: null, queue: null, trades: [], mirror: null, bad: [], loading: true };
   const changed = (k, v) => { const s = JSON.stringify(v); if (S.memo[k] === s) return false; S.memo[k] = s; return true; };
 
   // ---------- what the desks are doing ----------
@@ -148,6 +148,37 @@
     $("#tr-closed").replaceChildren(...list.slice(0, 20).map((t) => h("div", { className: "tr-hold" },
       h("b", { textContent: t.ticker }), h("span", { textContent: [t.exitTs ? day(t.exitTs) : "", t.reason].filter(Boolean).join(" \u00b7 ") }), h("em", { textContent: (t.pnl > 0 ? "Made " : t.pnl < 0 ? "Lost " : "") + usd(Math.abs(t.pnl)), className: t.pnl > 0 ? "up" : t.pnl < 0 ? "dn" : "" }))));
   }
+  // ---------- the Congress mirror: long floor only, its own paper money, nothing shown without its file ----------
+  const mirrorNow = () => (S.floor === "long" ? F().mirror : null);
+  const count = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+  function paintMirror() {
+    const m = mirrorNow(), box = $("#tr-mirror");
+    if (!changed("mirror", [S.floor, m])) return;
+    box.hidden = !m; if (!m) return box.replaceChildren();
+    const value = [m.equity != null ? usd(m.equity) : "", m.vsSpy != null ? usd(m.vsSpy, 1) + " against the S&P 500" : ""].filter(Boolean).join(" \u00b7 ");
+    const row = (name, mid, end, tone, what) => h("button", { type: "button", className: "tr-hold", onclick: () => openSide(what) }, h("b", { textContent: name }), h("span", { textContent: mid }), h("em", { textContent: end, className: tone }));
+    const kids = [h("h2", { textContent: "Congress mirror" }), h("p", { className: "tr-mnote", textContent: "A separate test with its own paper money." })];
+    if (value) kids.push(h("p", { className: "tr-mvalue", textContent: value }));
+    if (!m.source.ok && m.source.note) kids.push(h("p", { className: "tr-mwarn", textContent: m.source.note }));
+    kids.push(...m.holdings.map((o) => row(o.ticker, o.bought ? "Bought " + day(o.bought) : "Held", usd(o.pnl, 1), o.pnl > 0 ? "up" : o.pnl < 0 ? "dn" : "", { mirrorHold: o.ticker })));
+    if (!m.holdings.length && m.equity != null) kids.push(h("p", { className: "tr-empty", textContent: "It holds nothing right now." }));
+    if (m.signals.length) kids.push(h("h3", { textContent: "Signals now" }), ...m.signals.slice(0, 5).map((x) => row(x.ticker, x.name, x.buyers != null ? count(x.buyers, "buyer") : "", "", { mirrorSignal: x.ticker })));
+    box.replaceChildren(...kids);
+  }
+  function mirrorContent() {
+    const m = mirrorNow(); if (!m) return null;
+    const held = S.side.mirrorHold, t = held || S.side.mirrorSignal;
+    const x = (held ? m.holdings : m.signals).find((o) => o.ticker === t); if (!x) return null;
+    const filed = m.recent.filter((r) => r.ticker === t), names = x.members.length ? x.members : [...new Set(filed.filter((r) => r.side === "buy").map((r) => r.member))];
+    const filings = filed.map((r) => {
+      const a = toDate(r.traded), b = toDate(r.published), late = a && b ? Math.round((b - a) / 86400000) : null;
+      return `${r.member}${r.chamber ? " (" + r.chamber + ")" : ""}: ${r.side === "sell" ? "sold" : "bought"} ${day(r.traded)}, published ${day(r.published)}${late != null ? ", " + count(late, "day") + " later" : ""}`;
+    });
+    const rows = held ? [["Gain or loss", usd(x.pnl, 1)], ["Why", x.why], ["Bought", x.bought ? day(x.bought) : ""], ["Entry price", price(x.entry)], ["Price now", price(x.last)], ["Stop", price(x.stop)], ["Newest report published", x.newestFiling ? day(x.newestFiling) : ""]]
+      : [["Where it stands", x.note], ["In the last 45 days", x.buyers != null ? count(x.buyers, "member") + " reported buying, " + x.sellers + " selling" : ""], ["Newest trade", x.newestTrade ? day(x.newestTrade) : ""], ["Published", x.newestFiling ? day(x.newestFiling) : ""], ["Delay", x.delayDays != null ? count(x.delayDays, "day") + " from the trade to the report" : ""]];
+    rows.push(["Members", names.join("\n")], ["Latest reports", filings.join("\n")]);
+    return { title: t, sub: held ? "Congress mirror holding" : x.name, rows: rows.filter((r) => r[1]) };
+  }
   function paintHolds() {
     const st = F().state, list = st ? st.holdings : [];
     if (!changed("holds", [S.floor, list, !!st])) return;
@@ -218,12 +249,13 @@
   function queueContent(id) {
     const it = F().queue && F().queue.items.find((x) => x.id === id); if (!it) return null;
     const p = it.plan || {}, status = window.HQTradeLive.shownAs(it, Date.now()), said = { waiting: window.HQTradeLive.left(it, Date.now()), approved: "You said yes. Nothing was bought. " + window.HQTradeLive.byHand(it, S.floor), declined: "You said no.", expired: "Expired, not approved. " + (it.status === "expired" ? it.reason : "It ran out of time.") };
-    const rows = [["Now", said[status]], ["Why", it.why], ["Buy", usd(p.dollars)], ["Price then", price(it.priceThen)], ["Price now", price(it.priceNow)], ["Entry", price(p.entry)], ["Stop", window.HQTradeStocks.noStop(S.floor, it.plan) ? "No fixed stop. It sells if it stays below " + price(p.stop) : price(p.stop)], ["Target", price(p.target)], ["Most it can lose", usd(p.maxLoss) + (window.HQTradeStocks.noStop(S.floor, it.plan) ? " (all of it)" : "")],
+    const rows = [["Now", said[status]], ["Why", it.why], ["Buy", usd(p.dollars)], ["Price then", price(it.priceThen)], ["Price now", price(it.priceNow)], ["Entry", price(p.entry)], ["Stop", window.HQTradeStocks.noStop(S.floor, it.plan, it.source) ? "No fixed stop. It sells if it stays below " + price(p.stop) : price(p.stop)], ["Target", price(p.target)], [window.HQTradeStocks.lossName(window.HQTradeStocks.noStop(S.floor, it.plan, it.source)), usd(p.maxLoss)], ["Note", window.HQTradeStocks.noStop(S.floor, it.plan, it.source) ? "" : "A sudden price jump can lose more."],
       ["For", it.for.join("\n")], ["Against", it.against.join("\n")], ["This kind of trade, in the past", window.HQTradeStocks.testerText(it.tester)], ["Filings", it.filings]];
-    return { title: it.ticker, sub: it.name, rows: rows.filter((r) => r[1]) };
+    return { title: it.ticker, sub: it.name + (it.source === "mirror" ? " \u00b7 Congress" : ""), rows: rows.filter((r) => r[1]) };
   }
   function sideContent() {
     if (S.side.item != null) return queueContent(S.side.item);
+    if (S.side.mirrorHold || S.side.mirrorSignal) return mirrorContent();
     if (S.side.desk != null) {
       const d = desksOf()[S.side.desk], rows = [];
       for (const list of recentIdeas(F().events)) { const e = [...list].reverse().find((x) => deskIndex(desksOf(), x.desk, x.step) === S.side.desk); if (e) rows.push([e.ticker + (e.result === "sold" ? " \u00b7 sale" : "") + (when(e.ts) ? " \u00b7 " + when(e.ts) : ""), e.text]); }
@@ -295,6 +327,15 @@
   chatBtn.onclick = () => setChat(!S.chat, !S.chat);
   document.getElementById("tr-chatx").onclick = () => { setChat(false); chatBtn.focus(); };
 
+  // a dot on the Chat button when a reply arrived while it was closed (the set is tower-chat.js's)
+  function paintDot() {
+    const p = project(), T = window.HQTowerChat, docked = HQDock.owner() === "trade";
+    if (p && T && docked && T.unread.delete(p.id)) T.paintBtn();
+    const on = !!(p && T && !docked && T.unread.has(p.id));
+    chatBtn.lastElementChild.hidden = !on; chatBtn.setAttribute("aria-label", on ? "Chat, new reply" : "Chat");
+  }
+  hq.on("chat", () => setTimeout(() => { if (S.on) paintDot(); }, 0));
+
   // ---------- the same floor buttons inside the Trade rooms of the tower ----------
   let roomBar = null, roomSide = "";
   function paintRoom() {
@@ -318,7 +359,7 @@
     syncReplay(); paintHead();
     if (S.mode === "live") { paintLock(); live.paint(S.floor, F()); return paintSide(); }
     paintScene(); paintSide();
-    if (tabNow() === "stocks") stocks.paint(S.floor, F()); else { paintHolds(); paintClosed(); paintChart(); }
+    if (tabNow() === "stocks") stocks.paint(S.floor, F()); else { paintHolds(); paintMirror(); paintClosed(); paintChart(); }
   }
   const seq = { short: 0, long: 0 };
   async function load(floor) {
@@ -346,7 +387,7 @@
     paint(); requestAnimationFrame(() => { place(); paintChart(true); syncChat(); }); FLOORS.forEach(load);
     S.timer = setInterval(step, 3200); S.poll = setInterval(() => FLOORS.forEach(load), 15000);
     // time left counts down, a suggestion that runs out drops off the badges, and the chat stays on the Trade project
-    S.tick = setInterval(() => { syncChat(); if (document.hidden) return; paintHead(); if (S.mode === "live") live.tick(); }, 1000);
+    S.tick = setInterval(() => { syncChat(); paintDot(); if (document.hidden) return; paintHead(); if (S.mode === "live") live.tick(); }, 1000);
   }
   new ResizeObserver(() => { if (!S.on) return; view.classList.toggle("tr-narrow", view.clientWidth < 1080); place(); paintChart(); if (S.mode === "paper" && tabNow() === "stocks") stocks.redraw(); }).observe(view);
   new ResizeObserver(() => { if (S.on) place(); }).observe(host);

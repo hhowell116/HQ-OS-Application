@@ -19,6 +19,8 @@ const out = process.argv[2] || path.join(__dirname, "shots");
     await ev(`(()=>{document.querySelector(".tr-facts details") && (document.querySelector(".tr-facts details").open = true); document.querySelector(".tr-detail .tr-pc svg").focus()})()`); await shot("stocks-open" + s); await ev(`document.activeElement.blur(); document.querySelector(".tr-facts details").open = false`);
     await ev(`HQTrade.setTab("account")`); await shot("account" + s);
     await ev(`HQTrade.setTab("stocks"); HQTrade.setFloor("long"); HQTrade.hold(1)`); await sleep(1500); await shot("long" + s);
+    await ev(`HQTrade.setTab("account")`); await sleep(600); await shot("mirror" + s);
+    await ev(`HQTrade.openSide({ mirrorSignal: "GE" })`); await shot("mirror-detail" + s); await ev(`HQTrade.closeSide(); HQTrade.setTab("stocks")`);
     await ev(`HQTrade.setFloor("short"); HQTrade.setMode("live")`); await sleep(1500); await shot("live" + s);
     await ev(`HQTrade.openSide({item:"s-AMD"})`); await shot("live-detail" + s); await ev(`HQTrade.closeSide()`);
     await ev(`document.querySelector('.tr-q[data-id="s-AMD"] .tr-yes').click()`); await sleep(2500); await shot("live-answered" + s);

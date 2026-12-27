@@ -130,6 +130,12 @@ body.tr-chat-open .trade-view { right: var(--trc); }
 .tr-hold b { font-weight: 600; } .tr-hold span { color: var(--tx2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } button.tr-hold:hover span { color: var(--tx); }
 .tr-hold em { font-style: normal; font-variant-numeric: tabular-nums; }
 
+.tr-avgkey { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--t3); margin-left: auto; } .tr-avgkey i { width: 14px; height: 2px; background: var(--sp); }
+.trade-view .tr-btn { position: relative; } .tr-dot { position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--acc); }
+.tr-tag { font: 600 11px/1 var(--sans); font-style: normal; padding: 3px 7px; border-radius: 6px; border: 1px solid var(--sp); color: var(--tx); align-self: center; flex: none; }
+#tr-mirror { flex: none; margin-top: 18px; } #tr-mirror h3 { font: 500 13px/1.4 var(--sans); letter-spacing: normal; color: var(--tx2); margin: 12px 0 2px; }
+.tr-mnote { margin: -4px 0 4px; font-size: 12px; color: var(--t3); } .tr-mvalue { margin: 0 0 4px; } .tr-mwarn { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+
 /* side panel: details on click */
 .tr-side { position: fixed; top: 108px; right: 0; bottom: 0; width: min(380px, 100vw); box-sizing: border-box; background: var(--surf); border: 1px solid var(--hair); border-width: 1px 0 0 1px; border-radius: 14px 0 0 0; padding: 22px 30px; transform: translateX(100%); visibility: hidden; transition: transform .3s, visibility .3s; overflow: auto; z-index: 5; user-select: text; }
 .tr-side.open { transform: none; visibility: visible; }
@@ -154,7 +160,7 @@ body.tr-chat-open .tr-side:not(.open) { transition: none; }
 .tr-q dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; } .tr-q dt { font-size: 12px; color: var(--t3); } .tr-q dd { margin: 0; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
 /* fixed heights: nothing on a card moves when its chart loads, it is answered, or a new card joins the row */
 .tr-q .tr-why { font-size: 14px; line-height: 20px; height: 60px; color: var(--tx2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-.tr-q .tr-asof { min-height: 18px; }
+.tr-q .tr-asof { min-height: 18px; } .tr-asofrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 19px; }
 .tr-slot { display: flex; flex-direction: column; gap: 8px; min-height: 84px; }
 .tr-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .trade-view .tr-acts button { min-height: 40px; border-radius: 10px; font-weight: 600; font-size: 16px; border: 1.5px solid color-mix(in srgb, var(--tx2) 40%, var(--bg)); }
