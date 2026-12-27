@@ -1,7 +1,7 @@
 {
   "name": "hq-os",
   "productName": "HQ OS",
-  "version": "2.1.6",
+  "version": "2.1.7",
   "description": "HQ OS command center: projects, live Claude agents, usage and a Claude console, outside Obsidian.",
   "main": "main.js",
   "author": "Hayden Howell",
@@ -11,6 +11,7 @@
     "postinstall": "node tools/brand-exe.js",
     "brand": "node tools/brand-exe.js",
     "build:nebula": "esbuild tools/nebula-entry.js --bundle --minify --format=iife --outfile=renderer/vendor/nebula-lib.js",
+    "check": "node tools/check-package.js",
     "models": "node tools/fetch-models.js",
     "pack:dir": "electron-builder --win --dir",
     "dist": "electron-builder --win nsis"
@@ -44,6 +45,7 @@
       "graph.js",
       "system.js",
       "files-ipc.js",
+      "artifact-ipc.js",
       "installer.js",
       "selftest.js",
       "stt-worker.js",
@@ -104,6 +106,9 @@
     }
   },
   "overrides": {
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.5",
+    "onnxruntime-node": {
+      "tar": "^8.2.2"
+    }
   }
 }

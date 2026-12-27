@@ -4,6 +4,8 @@ A desktop command center for the projects in your `%USERPROFILE%\Projects` folde
 
 ## Work PC (ThreatLocker): see `INSTALL-WORK-PC.md` for the single installer.
 
+**Newest installer:** https://github.com/hhowell116/HQ-OS-Application/releases/latest (rebuilt automatically on every push to `main`).
+
 ## Set up on a new computer (home PC)
 1. Install [Node.js LTS](https://nodejs.org), Git, and [Claude Code](https://docs.claude.com/en/docs/claude-code). Run `claude` once and sign in.
 2. `git clone https://github.com/hhowell116/HQ-OS-Application.git "%USERPROFILE%\Projects\HQ OS\app"`

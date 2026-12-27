@@ -3,13 +3,17 @@
 For the admin (Hayden). One installer, one admin prompt, nothing else downloaded at runtime. No Node, npm, Python or PowerShell scripts needed.
 
 ## Build the installer (GitHub Actions, the default)
-`.github/workflows/build-installer.yml` builds it on a GitHub-hosted Windows runner, so the work PC never runs the unsigned build tools. It takes about 7 minutes.
+`.github/workflows/build-installer.yml` builds it on a GitHub-hosted Windows runner, so the work PC never runs the unsigned build tools.
+
+**Automatic:** every push to `main` (except root docs) builds the installer, self-tests the packaged app and publishes it as a new release. The newest one is always at https://github.com/hhowell116/HQ-OS-Application/releases/latest. If a step fails, nothing is published and the previous release stays the latest. The version comes from package.json, or the newest tag plus one patch if that version already exists.
+
+By hand:
 ```
-gh workflow run build-installer.yml -R hhowell116/HQ-OS-Application      # or push a v<version> tag
+gh workflow run build-installer.yml -R hhowell116/HQ-OS-Application
 gh run watch <run id> -R hhowell116/HQ-OS-Application --exit-status
 gh run download <run id> -R hhowell116/HQ-OS-Application -n HQ-OS-Setup -D "%USERPROFILE%\Downloads\exes\HQ OS"
 ```
-The artifact holds `HQ-OS-Setup-<version>.exe` and a `.sha256.txt`, and the hash is also in the run summary. Check the downloaded file against it (`Get-FileHash ... -Algorithm SHA256`) before approving. Bump `version` in package.json before a release build.
+The artifact holds `HQ-OS-Setup-<version>.exe` and a `.sha256.txt`, and the hash is also in the run summary. Check the downloaded file against it (`Get-FileHash ... -Algorithm SHA256`) before approving. Change `version` in package.json only for a bigger version step; patch numbers are picked automatically.
 
 Workflow fixes learned on the first runs (already in the file): the speech-model step retries once, because a fresh runner can hit `system error number 13` opening the just-written Kokoro model. `npm run dist` also runs with `--publish never`, because electron-builder sees CI and otherwise tries to create a GitHub release (it fails without GH_TOKEN, after the installer is already built).
 

@@ -19,8 +19,8 @@ const SETTINGS_FILE = path.join(USER, "settings.json");
 const LEGACY = path.join(__dirname, "..", "data.json"); // the Obsidian plugin's settings, imported once
 const ICON = path.join(__dirname, "renderer", "icon.ico");
 const ELECTRON = process.execPath;
+const FRESH = !fs.existsSync(SETTINGS_FILE); // must be read before loadSettings, which creates the file
 let settings = D.loadSettings(SETTINGS_FILE, LEGACY);
-const FRESH = !fs.existsSync(SETTINGS_FILE);
 if (INS.firstRun(settings) || !fs.existsSync(SETTINGS_FILE)) D.saveSettings(SETTINGS_FILE, settings); // first run: projects folder + defaults (no scripts)
 const KOKORO = INS.modelDir("kokoro-cache", USER), WHISPER = INS.modelDir("whisper-cache", USER); // bundled models load offline
 const workerEnv = (md) => Object.assign({}, process.env, md.offline ? { HQ_OFFLINE: "1" } : {});
@@ -359,7 +359,7 @@ app.whenReady().then(() => {
   ipcMain.handle("chat-compact", (_, id) => chats.compact(id));
   // ---------- Trading Floor: runs Stonks/engine/run.js as a child process and relays its JSON lines ----------
   // Project was renamed Stonks -> Stocks (2026-11-23); resolve at call time so both names work during the switch.
-  const stkDir = () => { if (process.env.STONKS_DIR) return process.env.STONKS_DIR; const root = path.dirname(path.dirname(__dirname)); for (const n of ["Stocks", "Stonks"]) { const p = path.join(root, n); if (fs.existsSync(p)) return p; } return path.join(root, "Stocks"); };
+  const stkDir = () => { if (process.env.STONKS_DIR) return process.env.STONKS_DIR; const roots = [settings.projectsRoot, path.dirname(path.dirname(__dirname))].filter(Boolean); /* projects folder first, then the old <root>/HQ OS/app layout */ for (const root of roots) for (const n of ["Stocks", "Stonks"]) { const p = path.join(root, n); if (fs.existsSync(p)) return p; } return path.join(roots[0], "Stocks"); };
   const tfRead = (f, d) => { try { return JSON.parse(fs.readFileSync(path.join(stkDir(), "data", f), "utf8")); } catch (e) { return d; } };
   function tfStats() { try { return require(path.join(stkDir(), "engine", "steady.js")).book(); } catch (e) { return null; } }
   function tfHealth() { try { return require(path.join(stkDir(), "engine", "safety.js")).health(); } catch (e) { return { ok: false, why: ["engine unreadable: " + String(e.message).slice(0, 80)] }; } }

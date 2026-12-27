@@ -421,7 +421,7 @@ async function micStop(cancel) {
   try {
     const text = ((await hq.sttTranscribe(pcm)) || "").trim(); micUI("idle");
     if (!text) return toast("Didn't catch anything");
-    const ta = $("#input"), s = ta.selectionStart ?? ta.value.length, e2 = ta.selectionEnd ?? s, before = ta.value.slice(0, s), after = ta.value.slice(e2), sp = before && !/s$/.test(before) ? " " : "";
+    const ta = $("#input"), s = ta.selectionStart ?? ta.value.length, e2 = ta.selectionEnd ?? s, before = ta.value.slice(0, s), after = ta.value.slice(e2), sp = before && !/\s$/.test(before) ? " " : "";
     ta.value = before + sp + text + after; const pos = (before + sp + text).length; ta.setSelectionRange(pos, pos); autosize(); ta.focus();
     if (S.autoSend) sendInput();
   } catch (e) { micUI("idle"); toast("Transcription failed: " + (e && e.message || e), true); }

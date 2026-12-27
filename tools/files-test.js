@@ -60,11 +60,11 @@ app.whenReady().then(async () => {
       await ev(`document.querySelector("#fx-doc a.fx-wl").click()`); await sleep(500);
       ok((await ev(`document.getElementById("fx-rt").textContent`)).includes("Beta Note"), "wiki link navigates");
       // toggle / pref
-      await ev(`document.getElementById("fx-rc").click(); document.querySelector("#fx-rib .fx-rb").click()`); await sleep(500);
+      await ev(`document.getElementById("fx-rc").click(); document.querySelector(".fx-rb").click()`); await sleep(500);
       ok(await ev(`!document.body.classList.contains("fx-open")`), "collapses");
       ok(JSON.parse(fs.readFileSync(path.join(tmp, "settings.json"), "utf8")).filesOpen === false, "open state persisted");
       // live update
-      await ev(`document.querySelector("#fx-rib .fx-rb").click()`); await sleep(500);
+      await ev(`document.querySelector(".fx-rb").click()`); await sleep(500);
       fs.writeFileSync(path.join(root, "Alpha", "Notes", "Live.md"), "x"); await sleep(1200);
       ok((await ev(`[...document.querySelectorAll("#fx-tree .fx-nm")].some(e=>e.textContent==="Live.md")`)), "fs.watch live update");
     } else {
@@ -77,7 +77,7 @@ app.whenReady().then(async () => {
       await ev(`(()=>{const r=[...document.querySelectorAll('#fx-tree .fx-row.file')].find(e=>/Index\\.md$/.test(e.dataset.path)&&/HQ OS/.test(e.dataset.path));if(r)r.click();})()`); await sleep(900);
       console.log("rows", await ev(`document.querySelectorAll("#fx-tree .fx-row").length`), "reader", await ev(`!document.getElementById("fx-ov").classList.contains("hidden")`));
       await shot("files-panel.png");
-      await ev(`document.getElementById("fx-rc").click(); document.querySelector("#fx-rib .fx-rb").click()`); await sleep(900);
+      await ev(`document.getElementById("fx-rc").click(); document.querySelector(".fx-rb").click()`); await sleep(900);
       await shot("files-collapsed.png");
     }
   } catch (e) { console.log("ERR", e.message); fails++; }

@@ -1,15 +1,22 @@
 # Builds the Windows installer (dist\HQ-OS-Setup-<version>.exe) on a GitHub-hosted Windows runner,
 # so the work PC never has to run the unsigned build tools. Run it from the Actions tab or `gh workflow run build-installer.yml`,
-# or push a v* tag. Download the installer from the run's artifacts; its SHA-256 is printed in the log and saved next to it.
+# Every push to main (except docs) builds, tests and publishes a new GitHub Release, so the latest release always matches main.
+# Version: package.json's version, or the newest v* tag plus one patch when that version is already tagged.
 name: Build installer
 
 on:
   workflow_dispatch:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths-ignore: ["*.md", ".gitignore"] # root docs only; templates/*.md ship in the app
 
 permissions:
-  contents: read
+  contents: write # creates the release
+
+# One build at a time. A newer push replaces a waiting one, and a running publish is never cut off.
+concurrency:
+  group: build-installer
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -17,11 +24,27 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags are needed to pick the version
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
+      - name: Pick the version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = [version](Get-Content package.json -Raw | ConvertFrom-Json).version
+          $top = git tag --list "v*" | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } | ForEach-Object { [version]$_.Substring(1) } | Sort-Object | Select-Object -Last 1
+          if ($top -and $v -le $top) { $v = [version]"$($top.Major).$($top.Minor).$($top.Build + 1)" }
+          npm version "$v" --no-git-tag-version --allow-same-version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Every app file is in the installer list
+        run: npm run check
 
       - name: Install dependencies (lockfile only)
         run: npm ci --no-fund --no-audit
@@ -49,6 +72,24 @@ jobs:
       - name: Build installer
         run: npm run dist -- --publish never
 
+      # Opens the packaged app on an empty profile (selftest.js): window, project creation, bundled Claude, offline voice models.
+      - name: Packaged app self-test
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $root = "$env:RUNNER_TEMP\hq-projects"; $rep = "$env:RUNNER_TEMP\selftest.json"
+          New-Item -ItemType Directory "$root\Sample One", "$root\Sample Two" -Force | Out-Null
+          $env:HQ_SELFTEST = $rep; $env:HQ_PROJECTS_ROOT = $root; $env:HQ_TEAM_NORUN = "1"; $env:HQ_TEST_HIDDEN = "1"
+          $p = Start-Process "dist\win-unpacked\HQ OS.exe" -PassThru
+          if (-not $p.WaitForExit(360000)) { $p.Kill($true); Write-Host "The app did not finish its self-test" }
+          if (-not (Test-Path $rep)) { Write-Host "::error::No self-test report: the packaged app did not start"; exit 1 }
+          Get-Content $rep -Raw
+          $r = Get-Content $rep -Raw | ConvertFrom-Json
+          if (-not $r.allPass) {
+            $bad = ($r.checks.PSObject.Properties | Where-Object { -not $_.Value.pass } | ForEach-Object { "$($_.Name): $($_.Value | ConvertTo-Json -Compress -Depth 4)" }) -join " | "
+            Write-Host "::error::Self-test failed: $bad $($r.fatal)"; exit 1
+          }
+
       - name: SHA-256 for the ThreatLocker approval
         shell: pwsh
         run: |
@@ -66,3 +107,19 @@ jobs:
             dist/HQ-OS-Setup-*.exe.sha256.txt
           retention-days: 30
           compression-level: 0
+
+      - name: Publish the release
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $exe = "dist\HQ-OS-Setup-$v.exe"
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          $last = git describe --tags --abbrev=0 --match "v*" 2>$null
+          $log = if ($last) { git log --format="- %s" "$last..HEAD" } else { git log -10 --format="- %s" }
+          $notes = @("Built automatically from $env:GITHUB_SHA", "", "SHA-256: `$hash`", "", "Changes:") + $log
+          $notes | Set-Content notes.md
+          gh release create "v$v" $exe "$exe.sha256.txt" --target $env:GITHUB_SHA --title "HQ OS $v" --notes-file notes.md --latest
+          exit $LASTEXITCODE
