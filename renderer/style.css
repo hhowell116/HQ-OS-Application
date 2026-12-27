@@ -509,3 +509,7 @@ body.booting .layout, body.booting #console, body.booting .viz, body.booting .mu
   .titlebar { gap: 10px; }
   .hud { --hudw: min(150px, calc(50% - 20px)); }
 }
+
+/* reorder and delete projects */
+.projmenu button { width: 100%; text-align: left; } .projmenu button.danger { letter-spacing: normal; color: var(--bad, #ff6b6b); }
+.proj.dragging { opacity: .4; } .proj.drop-a { box-shadow: 0 -3px 0 0 var(--acc); } .proj.drop-b { box-shadow: 0 3px 0 0 var(--acc); }

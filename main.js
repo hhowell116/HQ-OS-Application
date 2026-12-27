@@ -35,7 +35,11 @@ const wins = () => [win].filter((w) => w && !w.isDestroyed());
 const send = (ch, data) => wins().forEach((w) => w.webContents.send(ch, data));
 const projById = (id) => cache.projects.find((p) => p.id === id);
 
-function refreshProjects() { cache.projects = D.listProjects(Object.assign({}, settings, { discoverAll: settings.discoverAll !== undefined ? !!settings.discoverAll : INS.packaged() })); return cache.projects; }
+function refreshProjects() { cache.projects = D.listProjects(Object.assign({}, settings, { discoverAll: settings.discoverAll !== undefined ? !!settings.discoverAll : INS.packaged() }));
+  // Hayden's own order (dragged in the left panel). Projects not placed yet keep the normal order, below the placed ones.
+  const at = new Map((settings.projOrder || []).map((id, i) => [id, i])), pos = (p) => (at.has(p.id) ? at.get(p.id) : Infinity);
+  if (at.size) cache.projects = cache.projects.map((p, i) => [p, i]).sort((a, b) => (pos(a[0]) === pos(b[0]) ? a[1] - b[1] : pos(a[0]) - pos(b[0]))).map((x) => x[0]);
+  return cache.projects; }
 const slugOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project";
 const hasTeam = (p) => { try { return fs.readdirSync(path.join(p.folder, ".claude", "agents")).some((n) => /\.md$/i.test(n)); } catch (e) { return false; } };
 // Scaffold Notes/, To-Do, Claude/Index.md and the starter team (team-builder, cartographer, helper, reviewer). NEVER overwrites: every file is written only if missing.
@@ -205,6 +209,45 @@ app.whenReady().then(() => {
   ipcMain.handle("team-build-all", async () => { const todo = refreshProjects().filter((p) => p.exists && !hasTeam(p));
     (async () => { for (const p of todo) { try { const r = await teamRun(p); if (r.conv) await waitIdle(r.conv, 20 * 60000); } catch (e) {} } })();
     return { ok: true, n: todo.length, names: todo.map((p) => p.name) }; });
+  // Delete project: the folder goes to the Recycle Bin (never erased for good). The question is asked here, in a Windows dialog, so a page can't skip it.
+  let deleting = false;
+  ipcMain.handle("project-delete", async (_, id) => {
+    const p = cache.projects.find((x) => x.id === id), root = settings.projectsRoot && path.resolve(settings.projectsRoot);
+    if (!p || !root) return { ok: false, err: "Unknown project" };
+    if (deleting) return { ok: false, err: "Another project is being deleted" };
+    const folder = path.resolve(p.folder), lc = (s) => s.toLowerCase(), self = lc(path.resolve(__dirname));
+    if (lc(path.dirname(folder)) !== lc(root)) return { ok: false, err: "Only projects directly under the Projects folder can be deleted" };
+    if (self === lc(folder) || self.startsWith(lc(folder) + path.sep)) return { ok: false, err: "HQ OS runs from this folder, so it can't be deleted here" };
+    const inUse = () => (chats && chats.busyIn(folder).length ? "A chat or agent in this project is still working. Wait for it to finish, then delete." : trade && trade.info && trade.info().running && fs.existsSync(path.join(folder, "engine", "run.js")) && path.basename(folder).toLowerCase() === "trade" ? "The trading engine is running from this project, so it can't be deleted." : "");
+    if (inUse()) return { ok: false, err: inUse() };
+    deleting = true;
+    try {
+      const work = await unsavedWork(folder);
+      const ask = { type: "warning", title: "Delete project", message: "Delete \"" + p.name + "\"?", detail: "The whole folder and its notes move to the Recycle Bin. You can restore them from there until you empty it.\n\n" + folder + (work ? "\n\nNOT ON GITHUB YET: " + work : ""), buttons: ["Move to Recycle Bin", "Cancel"], defaultId: 1, cancelId: 1, noLink: true };
+      if ((await dialog.showMessageBox(win, ask)).response !== 0) return { ok: false, cancelled: true };
+      if (inUse()) return { ok: false, err: inUse() }; // work may have started while the question was open
+      for (const [, w] of watched) try { w.close(); } catch (e) {} watched = new Map();
+      for (const x of [FX, ART]) try { if (x && x.unwatchUnder) x.unwatchUnder(folder); } catch (e) {}
+      try { if (chats && (await chats.stopIdleIn(folder))) await new Promise((r) => setTimeout(r, 400)); } catch (e) {}
+      let err = ""; try { await shell.trashItem(folder); } catch (e) { err = "Could not move it to the Recycle Bin. Something may have files open in this project (an editor, terminal or git). Close it and try again."; }
+      if (!err && fs.existsSync(folder)) err = "Windows left the folder in place. Close anything using it and try again.";
+      if (!err) { for (const k of ["archived", "projOrder"]) if (Array.isArray(settings[k])) settings[k] = settings[k].filter((x) => x !== id); if (settings.last === id) settings.last = ""; D.saveSettings(SETTINGS_FILE, settings); }
+      refreshProjects(); watchTodos(); send("settings", pub());
+      return err ? { ok: false, err } : { ok: true, name: p.name };
+    } finally { deleting = false; }
+  });
+  // Changes and commits that exist only on this PC, for the project itself and repos one level down.
+  async function unsavedWork(folder) {
+    const git = (d, a) => new Promise((res) => require("child_process").execFile("git", ["-C", d, ...a], { windowsHide: true, timeout: 8000, maxBuffer: 1 << 24 }, (e, out) => res(e ? null : String(out).split("\n").filter(Boolean).length)));
+    let subs = []; try { subs = fs.readdirSync(folder, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(folder, d.name)); } catch (e) {}
+    const out = [];
+    for (const d of [folder, ...subs]) if (fs.existsSync(path.join(d, ".git"))) {
+      const [files, commits] = await Promise.all([git(d, ["status", "--porcelain"]), git(d, ["log", "--branches", "--not", "--remotes", "--oneline"])]), n = path.basename(d), bits = [];
+      if (files === null || commits === null) bits.push("could not be checked"); if (files) bits.push(files + " changed file" + (files > 1 ? "s" : "")); if (commits) bits.push(commits + " commit" + (commits > 1 ? "s" : ""));
+      if (bits.length) out.push(n + ": " + bits.join(", "));
+    }
+    return out.join("; ");
+  }
   // Rename project: folder, To-Do note, settings entries, saved chats and archived list follow. Agent files keep their old slug prefix.
   ipcMain.handle("project-rename", async (_, arg) => {
     const id = arg && arg.id, raw = arg && arg.name;
@@ -249,7 +292,7 @@ app.whenReady().then(() => {
         if (!p.folder) p.folder = name;
       }
       if (settings.last === old.id) settings.last = newId;
-      if (Array.isArray(settings.archived)) settings.archived = settings.archived.map((x) => (x === old.id ? newId : x));
+      for (const k of ["archived", "projOrder"]) if (Array.isArray(settings[k])) settings[k] = settings[k].map((x) => (x === old.id ? newId : x));
       D.saveSettings(SETTINGS_FILE, settings);
     } catch (e) { warn.push("settings: " + e.message); }
     try { if (chats) chats.moveProject(oldFolder, newFolder, old.id, newId, name); } catch (e) { warn.push("chats: " + e.message); }
@@ -342,7 +385,7 @@ app.whenReady().then(() => {
   ipcMain.handle("usage", async (_, force) => { await pollUsage(!!force); return { usage: cache.usage, err: cache.usageErr }; });
   ipcMain.handle("music", () => { now.start(); return cache.music; });
   ipcMain.handle("music-ctl", (_, cmd) => now.control(cmd));
-  ipcMain.handle("set", (_, kv) => { if (typeof kv.typoForget === "string" && settings.typoFixes) { settings.typoFixes = Object.assign({}, settings.typoFixes); delete settings.typoFixes[kv.typoForget]; } for (const k of ["voice", "voiceName", "speed", "person", "theme", "accent", "audio", "music", "autoSend", "startView", "nebulaMode", "teamOfferDone"]) if (k in kv) settings[k] = kv[k]; if (Array.isArray(kv.archived)) settings.archived = kv.archived.filter((x) => typeof x === "string"); D.saveSettings(SETTINGS_FILE, settings); send("settings", pub()); if ("music" in kv) kv.music ? now.start() : (now.stop(), send("music", null)); return true; });
+  ipcMain.handle("set", (_, kv) => { if (typeof kv.typoForget === "string" && settings.typoFixes) { settings.typoFixes = Object.assign({}, settings.typoFixes); delete settings.typoFixes[kv.typoForget]; } for (const k of ["voice", "voiceName", "speed", "person", "theme", "accent", "audio", "music", "autoSend", "startView", "nebulaMode", "teamOfferDone"]) if (k in kv) settings[k] = kv[k]; if (Array.isArray(kv.archived)) settings.archived = kv.archived.filter((x) => typeof x === "string"); if (Array.isArray(kv.projOrder)) { settings.projOrder = kv.projOrder.filter((x) => typeof x === "string"); refreshProjects(); } D.saveSettings(SETTINGS_FILE, settings); send("settings", pub()); if ("music" in kv) kv.music ? now.start() : (now.stop(), send("music", null)); return true; });
   ipcMain.handle("open-path", (_, p) => { const target = p === "settings" ? SETTINGS_FILE : p; if (target && fs.existsSync(target)) shell.openPath(target); });
   // Rules viewer: read-only, exactly one file (CLAUDE.md in the Projects root). The renderer never supplies a path.
   const rulesFile = () => path.join(settings.projectsRoot || path.join(require("os").homedir(), "Projects"), "CLAUDE.md");

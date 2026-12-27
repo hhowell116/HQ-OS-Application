@@ -70,11 +70,41 @@ function renameBox(p) {
 function projMenu(x, y, p) {
   document.querySelectorAll(".projmenu").forEach((m) => m.remove());
   const m = el("div", "projmenu"); m.style.left = x + "px"; m.style.top = y + "px";
-  const b = el("button", "", "Rename…"); b.onclick = () => { m.remove(); startProjRename(p.id); }; m.append(b); document.body.append(m);
+  const add = (label, fn, cls) => { const b = el("button", cls || "", label); b.onclick = () => { off(); fn(); }; m.append(b); };
+  const list = activeProjects(), i = list.findIndex((x) => x.id === p.id);
+  add("Rename…", () => startProjRename(p.id));
+  if (i > 0) add("Move up", () => moveProject(p.id, list[i - 1].id, false));
+  if (i >= 0 && i < list.length - 1) add("Move down", () => moveProject(p.id, list[i + 1].id, true));
+  add(S.archived.has(p.id) ? "Restore" : "Archive", () => setArchived(p.id, !S.archived.has(p.id)));
+  add("Delete…", () => deleteProject(p), "danger"); document.body.append(m);
+  const r = m.getBoundingClientRect(); if (r.bottom > innerHeight - 6) m.style.top = Math.max(6, innerHeight - r.height - 6) + "px";
   const off = () => { m.remove(); removeEventListener("mousedown", offd, true); removeEventListener("keydown", off, true); };
   const offd = (e) => { if (!m.contains(e.target)) off(); }; addEventListener("mousedown", offd, true); addEventListener("keydown", off, true);
 }
+// New place in the list: right before or after another project. The order is saved and everything that lists projects follows it.
+function moveProject(id, target, after) {
+  if (id === target) return; const p = S.projects.find((x) => x.id === id); if (!p) return;
+  const rest = S.projects.filter((x) => x.id !== id), at = rest.findIndex((x) => x.id === target); if (at < 0) return;
+  rest.splice(at + (after ? 1 : 0), 0, p); S.projects = rest; hq.set({ projOrder: rest.map((x) => x.id) }); renderProjects();
+}
+async function deleteProject(p) {
+  try { const r = await hq.projectDelete(p.id); if (!r.ok) { if (!r.cancelled) toast(r.err, true); return; }
+    S.archived.delete(p.id); if (S.drafts) delete S.drafts[p.id]; await loadProjects(); toast(r.name + " is in the Recycle Bin");
+    if (S.cur === p.id) { const next = activeProjects()[0] || S.projects[0]; if (next) await selectProject(next.id); else { S.cur = null; S.conv = null; S.detail = null; renderLog(); renderProjects(); } }
+  } catch (e) { toast(/No handler|not a function/.test(e.message) ? "Restart HQ OS to use this" : e.message, true); }
+}
+// Drag a project card up or down. The line shows where it will land.
+function dragCard(d, p) {
+  const clear = () => document.querySelectorAll("#projects .drop-a, #projects .drop-b").forEach((x) => x.classList.remove("drop-a", "drop-b"));
+  const after = (e) => { const r = d.getBoundingClientRect(); return e.clientY > r.top + r.height / 2; };
+  d.draggable = S.renId !== p.id;
+  d.ondragstart = (e) => { S.dragProj = p.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("application/x-hq-project", p.id); d.classList.add("dragging"); };
+  d.ondragover = (e) => { if (!S.dragProj) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "move"; clear(); if (S.dragProj !== p.id) d.classList.add(after(e) ? "drop-b" : "drop-a"); };
+  d.ondrop = (e) => { if (!S.dragProj) return; e.preventDefault(); e.stopPropagation(); const id = S.dragProj, a = after(e); S.dragProj = null; clear(); moveProject(id, p.id, a); renderProjects(); };
+  d.ondragend = () => { S.dragProj = null; clear(); renderProjects(); };
+}
 function renderProjects() {
+  if (S.dragProj) return; // a refresh must not pull the card out from under the mouse
   $('#tabs [data-view="trade"]').classList.toggle("hidden", !hasFloor());
   if (S.renId && document.querySelector("#projects .ren-in") === document.activeElement) return; // don't wipe the box while typing
   const box = $("#projects"); box.textContent = "";
@@ -86,7 +116,7 @@ function renderProjects() {
     const n = el("div", "n");
     if (S.renId === p.id) { n.append(renameBox(p)); d.classList.add("renaming"); }
     else { const ns = el("span", "", p.name); ns.title = "Double-click to rename"; ns.ondblclick = (e) => { e.stopPropagation(); startProjRename(p.id); }; n.append(ns); if (i < 9) n.append(el("span", "k", "^" + (i + 1))); }
-    d.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); projMenu(e.clientX, e.clientY, p); }; d.append(n);
+    d.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); projMenu(e.clientX, e.clientY, p); }; dragCard(d, p); d.append(n);
     const m = el("div", "m");
     m.append(el("span", "", p.hasTodo ? p.next + " next" : "no to-do"));
     if (p.wait) m.append(el("span", "w", p.wait + " need you"));
@@ -105,7 +135,7 @@ function renderProjects() {
     if (S.showArch) archived.forEach((p) => {
       const r = el("div", "proj archived" + (p.id === S.cur ? " on" : "")); r.append(el("span", "an", p.name));
       const rb = el("button", "ghost restore", "restore"); rb.title = "Bring " + p.name + " back to the list"; rb.onclick = (e) => { e.stopPropagation(); setArchived(p.id, false); }; r.append(rb);
-      r.onclick = () => selectProject(p.id); box.append(r);
+      r.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); projMenu(e.clientX, e.clientY, p); }; r.onclick = () => selectProject(p.id); box.append(r);
     });
   }
   const waiting = active.reduce((a, p) => a + p.wait, 0);
