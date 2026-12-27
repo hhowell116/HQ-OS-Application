@@ -43,6 +43,7 @@
       "chat.js",
       "trade-ipc.js",
       "limits.js",
+      "typing.js",
       "data.js",
       "graph.js",
       "system.js",

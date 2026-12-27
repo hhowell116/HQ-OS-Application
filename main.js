@@ -108,6 +108,7 @@ function watchTodos() {
 }
 
 // ---------- windows ----------
+let sendSettings = () => {};
 const webPrefs = () => ({ preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false });
 function harden(w) {
   w.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: "deny" }; });
@@ -119,6 +120,7 @@ function harden(w) {
 function createWindow() {
   win = new BrowserWindow({ width: 1600, height: 960, minWidth: 1100, minHeight: 700, frame: false, backgroundColor: "#03080c", show: false, title: "HQ OS", icon: ICON, webPreferences: webPrefs() });
   harden(win);
+  require("./typing.js").attach(win, () => settings, (kv) => { Object.assign(settings, kv); D.saveSettings(SETTINGS_FILE, settings); sendSettings(); }); // right-click menu for text
   win.loadFile(path.join(__dirname, "renderer", "index.html"));
   win.once("ready-to-show", () => { if (process.env.HQ_TEST_HIDDEN) { win.setOpacity(0); win.setSkipTaskbar(true); win.setIgnoreMouseEvents(true); } win.maximize(); win.show(); });
   win.on("maximize", () => win.webContents.send("win-state", "max")); win.on("unmaximize", () => win.webContents.send("win-state", "normal"));
@@ -162,7 +164,8 @@ app.whenReady().then(() => {
     // Only the app's own window gets permissions: mic (voice input) and display-capture/loopback (visualizer) both need "media".
     session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(own(wc)));
     session.defaultSession.setPermissionCheckHandler((wc) => own(wc)); }
-  const pub = () => ({ person: settings.person, voice: !!settings.voice, voiceName: settings.voiceName || "af_heart", speed: settings.speed || 1.1, last: settings.last, projectsRoot: settings.projectsRoot, theme: settings.theme || "cyan", accent: settings.accent || "", audio: settings.audio !== false, autoSend: !!settings.autoSend, music: settings.music !== false, archived: settings.archived || [], startView: settings.startView || "home", nebulaMode: settings.nebulaMode || "" });
+  const pub = () => ({ person: settings.person, voice: !!settings.voice, voiceName: settings.voiceName || "af_heart", speed: settings.speed || 1.1, last: settings.last, projectsRoot: settings.projectsRoot, theme: settings.theme || "cyan", accent: settings.accent || "", audio: settings.audio !== false, autoSend: !!settings.autoSend, music: settings.music !== false, archived: settings.archived || [], startView: settings.startView || "home", nebulaMode: settings.nebulaMode || "", autoCorrect: settings.autoCorrect !== false, typoFixes: settings.typoFixes || {} });
+  sendSettings = () => send("settings", pub());
   FX = require("./files-ipc.js")({ ipcMain, shell, settings, send, save: () => D.saveSettings(SETTINGS_FILE, settings) }); // file explorer (files-ipc.js)
   ART = require("./artifact-ipc.js")({ ipcMain, protocol, net, shell, userData: USER, FX, send }); // artifact pane (artifact-ipc.js): hqart:// protocol, temp blocks, live reload
   ipcMain.handle("init", async () => ({ settings: pub(), projects: await Promise.all(cache.projects.map(projectSummary)) }));
@@ -339,7 +342,7 @@ app.whenReady().then(() => {
   ipcMain.handle("usage", async (_, force) => { await pollUsage(!!force); return { usage: cache.usage, err: cache.usageErr }; });
   ipcMain.handle("music", () => { now.start(); return cache.music; });
   ipcMain.handle("music-ctl", (_, cmd) => now.control(cmd));
-  ipcMain.handle("set", (_, kv) => { for (const k of ["voice", "voiceName", "speed", "person", "theme", "accent", "audio", "music", "autoSend", "startView", "nebulaMode", "teamOfferDone"]) if (k in kv) settings[k] = kv[k]; if (Array.isArray(kv.archived)) settings.archived = kv.archived.filter((x) => typeof x === "string"); D.saveSettings(SETTINGS_FILE, settings); send("settings", pub()); if ("music" in kv) kv.music ? now.start() : (now.stop(), send("music", null)); return true; });
+  ipcMain.handle("set", (_, kv) => { if (typeof kv.typoForget === "string" && settings.typoFixes) { settings.typoFixes = Object.assign({}, settings.typoFixes); delete settings.typoFixes[kv.typoForget]; } for (const k of ["voice", "voiceName", "speed", "person", "theme", "accent", "audio", "music", "autoSend", "startView", "nebulaMode", "teamOfferDone"]) if (k in kv) settings[k] = kv[k]; if (Array.isArray(kv.archived)) settings.archived = kv.archived.filter((x) => typeof x === "string"); D.saveSettings(SETTINGS_FILE, settings); send("settings", pub()); if ("music" in kv) kv.music ? now.start() : (now.stop(), send("music", null)); return true; });
   ipcMain.handle("open-path", (_, p) => { const target = p === "settings" ? SETTINGS_FILE : p; if (target && fs.existsSync(target)) shell.openPath(target); });
   // Rules viewer: read-only, exactly one file (CLAUDE.md in the Projects root). The renderer never supplies a path.
   const rulesFile = () => path.join(settings.projectsRoot || path.join(require("os").homedir(), "Projects"), "CLAUDE.md");
