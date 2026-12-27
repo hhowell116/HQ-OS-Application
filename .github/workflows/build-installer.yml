@@ -69,8 +69,19 @@ jobs:
           node tools/tts-test.js "$env:RUNNER_TEMP\tts.wav"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      # Retries once, and puts the end of the log in a warning so a failure can be read without signing in to GitHub.
       - name: Build installer
-        run: npm run dist -- --publish never
+        shell: pwsh
+        run: |
+          foreach ($try in 1, 2) {
+            npm run dist -- --publish never 2>&1 | Tee-Object -Variable log | Out-Host
+            $code = $LASTEXITCODE
+            if ($code -eq 0) { exit 0 }
+            $tail = ($log | Select-Object -Last 25 | ForEach-Object { "$_" -replace '%', '%25' }) -join '%0A'
+            Write-Host "::warning title=Build installer, try $try failed ($code)::$tail"
+            if ($try -eq 1) { Start-Sleep 15 }
+          }
+          exit 1
 
       # Opens the packaged app on an empty profile (selftest.js): window, project creation, bundled Claude, offline voice models.
       - name: Packaged app self-test
