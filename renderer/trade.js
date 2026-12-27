@@ -1,30 +1,22 @@
-// Trading floor screen: balance, five desks, one sentence, chart against the S&P 500, holdings.
+// Trading floor screen: floor buttons, balance, five desks, then Stocks (trade-stocks.js) or Account; Live is the
+// yes / no queue (trade-live.js). The Trade project's chat docks on the right (console-dock.js).
 // Everything shown comes from the Trade project's data files (window.hq.trade*). All data text goes in with textContent.
 (function () {
   "use strict";
   const view = document.getElementById("trade-view");
   if (!view || !window.hq || !hq.tradeRead) return;
-  const $ = (s) => view.querySelector(s), NS = "http://www.w3.org/2000/svg";
-  const h = (tag, props, ...kids) => { const e = document.createElement(tag); Object.assign(e, props || {}); e.append(...kids); return e; };
-  const sv = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.append(e); return e; };
-  const FLOORS = ["short", "long"];
+  const $ = (s) => view.querySelector(s);
+  const { h, sv, usd, price, toDate, day, when, age } = window.HQTradeUI;
+  const FLOORS = ["short", "long"], NAMES = { short: "Short term", long: "Long term" }, CHAT_KEY = "hq.trade.chat";
   const DESKS = {
     short: [["scout", "Scout", "Watches price, volume and news for something unusual."], ["debate", "Bull and Bear", "One argues to buy, the other argues to pass."], ["tester", "Tester", "Checks how the same setup did in the past, after costs."], ["risk", "Risk", "Sets the size and the stop. Fixed rules, can always say no."], ["trader", "Trader", "Places the order and closes it at the stop, target or end of day."]],
     long: [["researcher", "Researcher", "Reads earnings, balance sheets and company filings."], ["mirror", "Mirror", "Follows public trades by Congress, insiders and big funds."], ["debate", "Bull and Bear", "One argues to own it for years, the other argues to pass."], ["risk", "Risk", "Limits how much sits in one company or industry."], ["buyer", "Buyer", "Buys in small steps on a schedule."]],
   };
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
-  const S = { on: false, floor: "short", mode: "paper", data: { short: null, long: null }, replay: { key: "", ideas: [], i: 0, k: 0 }, hold: null, timer: 0, poll: 0, side: null, table: false, ci: null, plot: null, memo: {}, note: null, busy: false, back: "home" };
-  const F = () => S.data[S.floor] || { project: true, engine: false, running: false, state: null, events: [], equity: [], bad: [], loading: true };
+  const S = { on: false, floor: "short", mode: "paper", data: { short: null, long: null }, replay: { key: "", ideas: [], i: 0, k: 0 }, hold: null, timer: 0, poll: 0, side: null, table: false, ci: null, plot: null, memo: {}, note: null, busy: false, back: "home", tab: "stocks", tick: 0,
+    chat: (() => { try { return localStorage.getItem(CHAT_KEY) === "1"; } catch (e) { return false; } })() };
+  const F = () => S.data[S.floor] || { project: true, engine: false, running: false, state: null, events: [], equity: [], watch: null, queue: null, trades: [], bad: [], loading: true };
   const changed = (k, v) => { const s = JSON.stringify(v); if (S.memo[k] === s) return false; S.memo[k] = s; return true; };
-
-  // ---------- formatting ----------
-  const usd = (n, sign) => (n == null ? "" : (sign ? (n < 0 ? "\u2212" : "+") : n < 0 ? "\u2212" : "") + "$" + Math.abs(Math.round(n)).toLocaleString("en-US"));
-  const price = (n) => (n == null ? "" : "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-  const toDate = (v) => { if (v == null || v === "") return null; const d = new Date(typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v + "T12:00:00" : v); return isNaN(d) ? null : d; };
-  const day = (v) => { const d = toDate(v); return d ? d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : String(v || ""); };
-  const clock = (d) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-  const when = (v) => { const d = toDate(v); if (!d) return ""; return (d.toDateString() === new Date().toDateString() ? "today" : day(d)) + " at " + clock(d); };
-  const age = (v) => { const d = toDate(v); return d ? Date.now() - d : Infinity; };
 
   // ---------- what the desks are doing ----------
   const desksOf = () => { const st = F().state, own = DESKS[S.floor]; return own.map((d, i) => { const x = st && st.desks[i]; return { id: (x && x.id) || d[0], name: (x && x.name) || d[1], job: (x && x.job) || d[2] }; }); };
@@ -109,11 +101,30 @@
   }
 
   // ---------- header, balance, holdings ----------
+  const waiting = (floor) => { const q = S.data[floor] && S.data[floor].queue, now = Date.now(); return q ? q.items.filter((it) => window.HQTradeLive.open(it, now)).length : 0; };
+  function badge(el, n) { el.textContent = n || ""; el.hidden = !n; el.title = n ? n + " waiting for your answer" : ""; el.setAttribute("aria-label", el.title); }
+  // the floor you are on is named; the other one is a button that says where it goes
+  function floorButtons(box, current, inRoom) {
+    box.querySelectorAll("button").forEach((b) => {
+      const f = b.dataset.v, here = f === current && !inRoom;
+      b.setAttribute("aria-pressed", String(here));
+      b.firstChild.textContent = here ? NAMES[f] + " floor" : inRoom ? "Open " + NAMES[f] + " floor \u2192" : "Go to " + NAMES[f] + " \u2192";
+      badge(b.lastChild, waiting(f));
+    });
+  }
+  const tabNow = () => (S.tab === "account" || !F().watch ? "account" : "stocks");
   function paintHead() {
     const f = F(), st = f.state;
-    view.querySelectorAll("#tr-floor button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === S.floor)));
+    floorButtons($("#tr-floor"), S.floor);
     view.querySelectorAll("#tr-mode button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === S.mode)));
+    badge($("#tr-livebadge"), waiting(S.floor));
     view.classList.toggle("tr-live", S.mode === "live");
+    view.dataset.tab = tabNow();
+    view.querySelectorAll("#tr-tabs button").forEach((b) => { const on = b.dataset.v === tabNow(); b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
+    $("#tr-tabs").hidden = !f.watch;
+    const older = $("#tr-older"); older.hidden = !!f.watch || !st;
+    older.textContent = f.bad.includes("watch.json") ? "The stock list can\u2019t be read." : "The stock list and its charts show up after the engine is updated and has run.";
+    paintRoom();
     const stop = $("#tr-stop"); stop.textContent = S.busy ? (allStopped() ? "Resuming\u2026" : "Stopping\u2026") : allStopped() ? "Resume trading" : "Stop trading"; stop.disabled = S.busy;
     const n = $("#tr-note"), note = S.note; n.textContent = note ? note.text : ""; n.className = "tr-note" + (note ? (note.ok ? " ok" : " err") : "");
     const eq = $("#tr-eq"), sub = $("#tr-eqd");
@@ -129,6 +140,13 @@
       else if (!f.engine && st.updatedAt) bits.push("Last update " + when(st.updatedAt));
     }
     sub.textContent = bits.join(" \u00b7 ");
+  }
+  function paintClosed() {
+    const list = F().trades;
+    if (!changed("closed", [S.floor, list])) return;
+    $("#tr-closedbox").hidden = !list.length;
+    $("#tr-closed").replaceChildren(...list.slice(0, 20).map((t) => h("div", { className: "tr-hold" },
+      h("b", { textContent: t.ticker }), h("span", { textContent: [t.exitTs ? day(t.exitTs) : "", t.reason].filter(Boolean).join(" \u00b7 ") }), h("em", { textContent: (t.pnl > 0 ? "Made " : t.pnl < 0 ? "Lost " : "") + usd(Math.abs(t.pnl)), className: t.pnl > 0 ? "up" : t.pnl < 0 ? "dn" : "" }))));
   }
   function paintHolds() {
     const st = F().state, list = st ? st.holdings : [];
@@ -155,17 +173,17 @@
     return hue > 215 && hue < 300 ? "#d99a3d" : "#8a7bf0";
   }
   function paintChart(force) {
-    if (!S.on || S.mode !== "paper") return;
-    const data = F().equity, W = Math.round(chartEl.parentElement.clientWidth), H = 170;
+    if (!S.on || S.mode !== "paper" || tabNow() !== "account") return;
+    const data = F().equity, W = Math.round(chartEl.parentElement.clientWidth), H = Math.max(170, Math.min(300, Math.round(chartEl.parentElement.clientHeight)));
     view.style.setProperty("--sp", spColor());
-    if (!changed("chart", [S.floor, data, W, S.table]) && !force) return;
+    if (!changed("chart", [S.floor, data, W, H, S.table]) && !force) return;
     const has = data.length > 0; emptyEl.hidden = has; $("#tr-tb").hidden = !has; chartEl.style.display = has && !S.table ? "" : "none"; tblEl.hidden = !has || !S.table;
     $("#tr-tb").textContent = S.table ? "Show chart" : "Show table";
     hideTip(); S.plot = null; chartEl.replaceChildren(); tblEl.replaceChildren();
     if (!has || !W) return;
     tblEl.append(h("table", {}, h("tr", {}, ...["Day", "This floor", "S&P 500"].map((q) => h("th", { textContent: q }))), ...[...data].reverse().map((p) => h("tr", {}, ...[day(p.d), usd(p.floor), usd(p.spy)].map((q) => h("td", { textContent: q }))))));
     const n = data.length, last = data[n - 1], l = 58, r = 74, t = 10, b = 24;
-    chartEl.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    chartEl.setAttribute("viewBox", `0 0 ${W} ${H}`); chartEl.style.height = H + "px";
     chartEl.setAttribute("aria-label", `This floor ${usd(last.floor)}, S&P 500 ${usd(last.spy)}, on ${day(last.d)}. Use arrow keys to read each day.`);
     const all = data.flatMap((p) => [p.floor, p.spy]), min = Math.min(...all), max = Math.max(...all);
     const raw = Math.max(max - min, 50) / 3, mag = Math.pow(10, Math.floor(Math.log10(raw))), gap = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((v) => v >= raw);
@@ -197,7 +215,15 @@
 
   // ---------- side panel ----------
   const sideEl = $("#tr-side");
+  function queueContent(id) {
+    const it = F().queue && F().queue.items.find((x) => x.id === id); if (!it) return null;
+    const p = it.plan || {}, status = window.HQTradeLive.shownAs(it, Date.now()), said = { waiting: window.HQTradeLive.left(it, Date.now()), approved: "You said yes. Nothing was bought. " + window.HQTradeLive.byHand(it, S.floor), declined: "You said no.", expired: "Expired, not approved. " + (it.status === "expired" ? it.reason : "It ran out of time.") };
+    const rows = [["Now", said[status]], ["Why", it.why], ["Buy", usd(p.dollars)], ["Price then", price(it.priceThen)], ["Price now", price(it.priceNow)], ["Entry", price(p.entry)], ["Stop", window.HQTradeStocks.noStop(S.floor, it.plan) ? "No fixed stop. It sells if it stays below " + price(p.stop) : price(p.stop)], ["Target", price(p.target)], ["Most it can lose", usd(p.maxLoss) + (window.HQTradeStocks.noStop(S.floor, it.plan) ? " (all of it)" : "")],
+      ["For", it.for.join("\n")], ["Against", it.against.join("\n")], ["This kind of trade, in the past", window.HQTradeStocks.testerText(it.tester)], ["Filings", it.filings]];
+    return { title: it.ticker, sub: it.name, rows: rows.filter((r) => r[1]) };
+  }
   function sideContent() {
+    if (S.side.item != null) return queueContent(S.side.item);
     if (S.side.desk != null) {
       const d = desksOf()[S.side.desk], rows = [];
       for (const list of recentIdeas(F().events)) { const e = [...list].reverse().find((x) => deskIndex(desksOf(), x.desk, x.step) === S.side.desk); if (e) rows.push([e.ticker + (e.result === "sold" ? " \u00b7 sale" : "") + (when(e.ts) ? " \u00b7 " + when(e.ts) : ""), e.text]); }
@@ -235,53 +261,123 @@
   $("#tr-stop").onclick = () => command(allStopped(), FLOORS);
   $("#tr-resume-one").onclick = () => command(true, [S.floor]);
 
+  // ---------- stocks and queue ----------
+  const stocks = window.HQTradeStocks.create($("#tr-stocks"));
+  const live = window.HQTradeLive.create($("#tr-queue"), {
+    details: (id) => openSide({ item: id }),
+    answer: async (floor, id, answer) => { const res = await hq.tradeAnswer({ floor, id, answer }); await load(floor); return res; },
+  });
+  function setTab(t) { S.tab = t === "account" ? "account" : "stocks"; closeSide(); paint(); if (S.tab === "account") requestAnimationFrame(() => paintChart(true)); }
+  $("#tr-tabs").onclick = (e) => { const v = e.target.dataset.v; if (v) setTab(v); };
+  $("#tr-tabs").onkeydown = (e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); setTab(tabNow() === "stocks" ? "account" : "stocks"); $("#tr-tabs [aria-selected=true]").focus(); } };
+
+  // ---------- chat: the app's own chat, docked on the right, always on the Trade project's conversation ----------
+  const panel = document.getElementById("tr-chat"), chatHost = document.getElementById("tr-chatb"), chatBtn = $("#tr-chatbtn");
+  let chatSeq = 0, opening = false;
+  async function syncChat(focus) {
+    const p = project(), want = S.on && S.chat && !!p;
+    chatBtn.hidden = !p; chatBtn.setAttribute("aria-pressed", String(!!want));
+    panel.classList.toggle("hidden", !want); document.body.classList.toggle("tr-chat-open", want);
+    if (!want) { chatSeq++; opening = false; HQDock.release("trade"); return; }
+    const ready = () => HQDock.owner() === "trade" && HQApp().cur === p.id;
+    if (ready()) { if (focus) document.getElementById("input").focus(); return; }
+    if (opening) return;
+    opening = true; const my = ++chatSeq;
+    try {
+      if (HQApp().cur !== p.id) { HQDock.release("trade"); await selectProject(p.id); } // show it only once it is the right conversation
+      if (my !== chatSeq || !S.on || !S.chat || HQApp().cur !== p.id) return;
+      HQDock.take("trade", chatHost);
+      requestAnimationFrame(HQDock.settle);
+      if (focus) document.getElementById("input").focus();
+    } finally { if (my === chatSeq) opening = false; }
+  }
+  function setChat(on, focus) { S.chat = !!on; try { localStorage.setItem(CHAT_KEY, on ? "1" : "0"); } catch (e) {} syncChat(focus); }
+  chatBtn.onclick = () => setChat(!S.chat, !S.chat);
+  document.getElementById("tr-chatx").onclick = () => { setChat(false); chatBtn.focus(); };
+
+  // ---------- the same floor buttons inside the Trade rooms of the tower ----------
+  let roomBar = null, roomSide = "";
+  function paintRoom() {
+    if (!roomBar) return;
+    roomBar.classList.toggle("hidden", !roomSide);
+    if (roomSide) floorButtons(roomBar, roomSide, true);
+  }
+  function room_(side) {
+    const tower = document.getElementById("tower-view"); if (!tower) return;
+    if (!roomBar) {
+      roomBar = h("div", { id: "tw-floors", className: "tr-floors hidden" }, ...FLOORS.map((f) => { const b = h("button", { type: "button", onclick: () => window.HQTrade.open(f) }, h("span"), h("i", { className: "tr-badge" })); b.dataset.v = f; return b; }));
+      tower.append(roomBar);
+    }
+    if (side === roomSide) return;
+    roomSide = side || ""; paintRoom(); if (roomSide) FLOORS.forEach(load);
+  }
+
   // ---------- painting and data ----------
   function paint() {
     if (!S.on) return;
     syncReplay(); paintHead();
-    if (S.mode === "live") return paintLock();
-    paintScene(); paintHolds(); paintChart(); paintSide();
+    if (S.mode === "live") { paintLock(); live.paint(S.floor, F()); return paintSide(); }
+    paintScene(); paintSide();
+    if (tabNow() === "stocks") stocks.paint(S.floor, F()); else { paintHolds(); paintClosed(); paintChart(); }
   }
   const seq = { short: 0, long: 0 };
   async function load(floor) {
     const my = ++seq[floor];
     try { const d = await hq.tradeRead(floor); if (my === seq[floor] && d) S.data[floor] = d; } catch (e) {}
     if (floor === S.floor) paint(); else if (S.on) paintHead();
+    paintRoom();
   }
   function setFloor(f) { if (!FLOORS.includes(f)) return; const was = S.floor; S.floor = f; if (was !== f) { closeSide(); S.ci = null; } paint(); load(f); }
-  function setMode(m) { S.mode = m === "live" ? "live" : "paper"; closeSide(); paint(); if (S.mode === "paper") requestAnimationFrame(() => { place(); paintChart(true); }); }
-  $("#tr-floor").onclick = (e) => { const v = e.target.dataset.v; if (v) setFloor(v); };
-  $("#tr-mode").onclick = (e) => { const v = e.target.dataset.v; if (v) setMode(v); };
+  function setMode(m) { S.mode = m === "live" ? "live" : "paper"; if (S.mode !== "live") live.leave(); closeSide(); paint(); if (S.mode === "paper") requestAnimationFrame(() => { place(); stocks.redraw(); paintChart(true); }); }
+  const picked = (e) => { const b = e.target.closest("button"); return b && b.dataset.v; };
+  $("#tr-floor").onclick = (e) => { const v = picked(e); if (v) setFloor(v); };
+  $("#tr-mode").onclick = (e) => { const v = picked(e); if (v) setMode(v); };
   $("#tr-team").onclick = () => { const p = project(); if (!p) return; window.HQView("tower"); if (window.HQTower) HQTower.room(p.id, S.floor); };
   const isTrade = (p) => !!p && /(^|[\\/])trade$/i.test(p.folder || "");
   const project = () => (window.HQApp ? (HQApp().projects || []).find(isTrade) : null);
 
   function show(on) {
     if (on === S.on) return;
-    S.on = on; clearInterval(S.timer); clearInterval(S.poll);
-    if (!on) { closeSide(); if (room) room.show(false); return; }
+    S.on = on; clearInterval(S.timer); clearInterval(S.poll); clearInterval(S.tick);
+    if (!on) { closeSide(); live.leave(); syncChat(); if (room) room.show(false); return; }
     if (!room && window.HQTrade3D) { room = HQTrade3D.create(host, reduce); if (room && window.HQTheme) HQTheme.onAccent(() => { room.theme(); if (S.on) paintChart(true); }); }
     S.note = null; S.memo = {}; if (room) room.show(true);
     $("#tr-team").hidden = !project();
-    paint(); requestAnimationFrame(() => { place(); paintChart(true); }); FLOORS.forEach(load);
+    paint(); requestAnimationFrame(() => { place(); paintChart(true); syncChat(); }); FLOORS.forEach(load);
     S.timer = setInterval(step, 3200); S.poll = setInterval(() => FLOORS.forEach(load), 15000);
+    // time left counts down, a suggestion that runs out drops off the badges, and the chat stays on the Trade project
+    S.tick = setInterval(() => { syncChat(); if (document.hidden) return; paintHead(); if (S.mode === "live") live.tick(); }, 1000);
   }
-  new ResizeObserver(() => { if (S.on) { place(); paintChart(); } }).observe(view);
+  new ResizeObserver(() => { if (!S.on) return; view.classList.toggle("tr-narrow", view.clientWidth < 1080); place(); paintChart(); if (S.mode === "paper" && tabNow() === "stocks") stocks.redraw(); }).observe(view);
   new ResizeObserver(() => { if (S.on) place(); }).observe(host);
   hq.on("trade", (m) => { if (m && FLOORS.includes(m.floor) && S.on) load(m.floor); });
   addEventListener("keydown", (e) => {
-    if (!S.on || e.key !== "Escape") return;
-    if (document.querySelector("#vpop, #needs-pop:not(.hidden), #acc-pop:not(.hidden), #rules-ov:not(.hidden)")) return;
+    if (!S.on) return;
+    const docked = HQDock.owner() === "trade", key = e.key.toLowerCase();
+    if (e.ctrlKey && !e.altKey && project()) { // the HQ chat shortcuts, for the docked chat
+      if (key === "k") { e.preventDefault(); setChat(true, true); return; }
+      if (docked && key === "n" && !e.shiftKey) { e.preventDefault(); newConv(); return; }
+      if (docked && key === "h" && e.shiftKey) { e.preventDefault(); document.getElementById("btn-handoff").click(); return; }
+    }
+    if (e.key !== "Escape" || e.defaultPrevented || (e.target && e.target.id === "rename-in")) return; // the mic and the rename box take their own Esc
+    if (document.querySelector("#vpop, #needs-pop:not(.hidden), #acc-pop:not(.hidden), #rules-ov:not(.hidden), #rev-ov:not(.hidden)")) return;
     e.preventDefault(); e.stopImmediatePropagation();
+    if (docked && panel.contains(e.target)) {
+      const S2 = HQApp(), typed = /^(INPUT|TEXTAREA)$/.test(e.target.tagName) && e.target.value;
+      if (TTS.started) return stopSpeech();
+      if (S2.conv && S2.conv.busy) return void hq.chatStop(S2.conv.id);
+      if (typed) return; // half-typed text stays where it is
+      setChat(false); return chatBtn.focus();
+    }
     if (!closeSide()) window.HQView(S.back);
   }, true);
 
   window.HQTrade = {
-    show, setFloor, setMode, isTrade, openSide, closeSide,
+    show, setFloor, setMode, setTab, setChat, isTrade, openSide, closeSide, room: room_,
     open(floor) { if (floor) S.floor = floor; if (S.on) setFloor(S.floor); else window.HQView("trade"); },
     from(v) { if (v !== "trade") S.back = v; },
     hold(k) { S.hold = k; if (S.on) paintScene(); }, // screenshots and tests: freeze the replay on one step
     state: S,
-    debug: () => ({ on: S.on, floor: S.floor, mode: S.mode, raf: !!(room && room.running), frames: room ? room.frames : 0, room: !!room }),
+    debug: () => ({ on: S.on, floor: S.floor, mode: S.mode, tab: tabNow(), chat: S.chat, dock: HQDock.owner(), raf: !!(room && room.running), frames: room ? room.frames : 0, room: !!room }),
   };
 })();

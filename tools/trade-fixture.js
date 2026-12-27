@@ -1,9 +1,39 @@
 // Fixture Trade project for trade-test.js and trade-shots.js: made-up sample data in the engine's file format, plus
-// a stand-in engine/run.js (loop, stop, resume). Never used by the app itself.
+// a stand-in engine/run.js (loop, stop, resume, answer, chart). Never used by the app itself.
+// Flag files beside run.js steer it: fail, ignore, noprice (answer), nochart, slow-<TICKER>, slowanswer.
 const fs = require("fs"), path = require("path");
 
 const ENGINE = `const fs = require("fs"), path = require("path");
-const data = path.join(__dirname, "..", "data"), [cmd, floor] = process.argv.slice(2);
+const data = path.join(__dirname, "..", "data"), [cmd, floor, id, choice] = process.argv.slice(2);
+const flag = (n) => fs.existsSync(path.join(__dirname, n));
+const save = (f, v) => { fs.writeFileSync(f + ".tmp", JSON.stringify(v)); fs.renameSync(f + ".tmp", f); };
+if (cmd === "chart") { // here the next two words are the ticker and the range
+  const ticker = floor, tf = id;
+  if (flag("nochart")) { console.error("usage: node engine/run.js loop | tick <floor>"); process.exit(1); }
+  const [n, step] = { "1D": [78, 300], "5D": [390, 300], "1M": [22, 86400], "1Y": [250, 86400] }[tf];
+  let end = 100; for (const f of ["short", "long"]) { try { const x = JSON.parse(fs.readFileSync(path.join(data, f, "watch.json"), "utf8")).stocks.find((s) => s.ticker === ticker); if (x) end = x.price; } catch (e) {} }
+  let r = ticker.length * 131 + ticker.charCodeAt(0) + n; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647 - 0.5;
+  const c = [end]; for (let i = 1; i < n; i++) c.unshift(c[0] * (1 - rnd() * 0.004 - (n < 100 ? 0.0004 : 0.0007)));
+  const now = Math.floor(Date.now() / 1000), bars = c.map((v, i) => { const o = i ? c[i - 1] : v; return { t: now - (n - 1 - i) * step, o: +o.toFixed(2), h: +(Math.max(o, v) * 1.001).toFixed(2), l: +(Math.min(o, v) * 0.999).toFixed(2), c: +v.toFixed(2), v: 1000 + i * 7 }; });
+  let sum = 0; const avg = bars.map((b, i) => +((sum += b.c) / (i + 1)).toFixed(2));
+  const out = JSON.stringify({ ticker, tf, asOf: new Date().toISOString(), bars, avg, note: null });
+  setTimeout(() => console.log(out), flag("slow-" + ticker) ? 1500 : 0);
+} else if (cmd === "answer") {
+  if (flag("fail")) { console.error("lock is busy"); process.exit(1); }
+  if (flag("ignore")) process.exit(0);
+  const f = path.join(data, floor, "queue.json"), go = () => {
+    const q = JSON.parse(fs.readFileSync(f, "utf8")), item = q.items.find((x) => x.id === id);
+    let ok = true, note = "";
+    if (item.status === "waiting") {
+      if (Date.parse(item.expiresAt) <= Date.now()) Object.assign(item, { status: "expired", reason: "It ran out of time.", answeredAt: new Date().toISOString() });
+      else if (flag("noprice") && choice === "yes") { ok = false; note = "The price could not be checked just now, so nothing was saved. Try again."; }
+      else Object.assign(item, { status: choice === "yes" ? "approved" : "declined", answeredAt: new Date().toISOString(), reason: choice === "yes" ? "You said yes. Nothing was bought." : "You said no." });
+      if (ok) save(f, q);
+    }
+    console.log(JSON.stringify({ t: "answer", floor, ok, item, note })); if (!ok) process.exitCode = 1;
+  };
+  setTimeout(go, flag("slowanswer") ? 1500 : 0);
+} else
 if (cmd === "loop") {
   if (fs.existsSync(path.join(__dirname, "crash"))) process.exit(1);
   fs.writeFileSync(path.join(__dirname, "loop.pid"), String(process.pid));
@@ -56,11 +86,60 @@ function events(floor) {
 }
 
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+
+// ---------- V2 files: watch.json, queue.json, trades.json ----------
+const STOCKS = {
+  short: [["NVDA", "Nvidia", "chips", 187.4, 3.1, "held", 1, "We own it on paper."], ["AMD", "Advanced Micro Devices", "chips", 214.9, 2.4, "waiting", 1, "It passed every desk and is waiting for your yes or no."], ["SMH", "Chip company fund", "chips", 362.1, 1.6, "waiting", 1, "It passed every desk and is waiting for your yes or no."], ["XLE", "Energy company fund", "energy", 90.4, 0.9, "waiting", 1, "It passed every desk and is waiting for your yes or no."],
+    ["AAPL", "Apple", "tech", 273.8, 0.7, "close", 0.75, "Missing: far more shares than usual are changing hands."], ["MSFT", "Microsoft", "tech", 466.8, 1.5, "close", 0.75, "Not known yet: the whole market is at or above today's average."], ["TSLA", "Tesla", "autos", 481.2, -2.2, "passed", 0.75, "Close call: the move may already be over."], ["META", "Meta", "internet", 662.3, -0.4, "watching", 0.5, "Missing: above today's average price."],
+    ["JPM", "JPMorgan Chase", "banks", 327.1, 0.2, "watching", 0.5, "Missing: far more shares than usual are changing hands."], ["AMZN", "Amazon", "internet", 232.6, -0.1, "watching", 0.25, "Missing: far more shares than usual are changing hands."], ["COIN", "Coinbase Global Holdings Incorporated", "crypto", 239.7, -3.8, "watching", 0, "Missing: just rose above yesterday's high."], ["DIS", "Disney", "media", 114.2, 0, "watching", 0, "Missing: just rose above yesterday's high."]],
+  long: [["MSFT", "Microsoft", "tech", 584, 0.4, "held", 1, "We own it on paper."], ["COST", "Costco", "retail", 915, -0.3, "held", 1, "We own it on paper."], ["VOO", "S&P 500 fund", "index", 650, 0.2, "held", 0.5, "It is the base of this floor and is kept."], ["GE", "GE Aerospace", "industry", 318.4, 1.1, "waiting", 1, "It passed every desk and is waiting for your yes or no."]].concat(
+    ["AAPL", "NVDA", "AVGO", "GOOGL", "META", "AMZN", "ORCL", "CRM", "ADBE", "JPM", "BAC", "V", "MA", "LLY", "UNH", "JNJ", "ABBV", "MRK"].map((t, i) => [t, t + " Incorporated", "tech", 100 + i * 23.5, (i % 5) - 2, "close", 0.75, "Missing: reasons to buy clearly beat reasons to pass."])),
+};
+const TESTER = { cases: 100, wonPct: 57, avg: 0.42 };
+function planFor(floor, price) {
+  const r = (v) => Math.round(v * 100) / 100;
+  return floor === "short" ? { entry: r(price * 0.999), stop: r(price * 0.994), target: r(price * 1.009), dollars: 1000, maxLoss: 6.2 } : { entry: r(price), stop: r(price * 0.86), target: null, dollars: 1000, maxLoss: 1000 };
+}
+function watch(floor) {
+  const now = new Date().toISOString();
+  return { v: 1, floor, updatedAt: now, market: "open", stocks: STOCKS[floor].map(([ticker, name, group, price, changePct, status, near, note], i) => {
+    const full = status === "waiting" || status === "held" || status === "passed";
+    return { ticker, name, group, price, changePct, asOf: now, status, note, near,
+      checks: [{ label: "Just rose above yesterday's high", ok: near > 0, value: "$" + price + " now" }, { label: "Far more shares than usual are changing hands", ok: near >= 1, value: "4.2 times usual, needs 2" }, { label: "Above today's average price", ok: near >= 0.5, value: "" }, { label: "The whole market is at or above today's average", ok: ticker === "MSFT" && floor === "short" ? null : near >= 0.75, value: "" }],
+      for: full ? ["volume is far above usual", "it is stronger than the market today"] : [], against: full ? ["it has already risen a lot today"] : [], score: full ? { bull: 4, bear: 1 } : null,
+      plan: status === "held" || status === "waiting" ? planFor(floor, price) : null, tester: full && floor === "short" ? TESTER : null, filings: floor === "long" ? "Congress filings in the last 90 days: 6 buys, 7 sales. The newest was made public 2 days ago." : null,
+      spark: Array.from({ length: 40 }, (_, k) => +(price * (1 + Math.sin((k + i * 7) / 6) * 0.01 + (k - 39) * changePct * 0.0002)).toFixed(2)) };
+  }) };
+}
+function item(floor, ticker, over) {
+  const s = STOCKS[floor].find((x) => x[0] === ticker) || [ticker, ticker, "", 100], now = Date.now();
+  return Object.assign({ id: floor[0] + "-" + ticker, ticker, name: s[1], side: "buy", createdAt: new Date(now - 60000).toISOString(), expiresAt: new Date(now + (floor === "short" ? 14 * 60000 : 26 * 3600000)).toISOString(), status: "waiting", answeredAt: null, reason: null, priceThen: s[3], priceNow: s[3], plan: planFor(floor, s[3]),
+    why: floor === "short" ? "Broke above the high of the first 30 minutes with 5.7 times the usual number of shares changing hands." : "Rose 44% in the year to a month ago and is above its average price of the last 200 days. There is no fixed stop, so the whole $1,000 is at risk.",
+    for: ["volume is far above usual", "it is stronger than the market today"], against: ["it has already risen a lot today"], tester: floor === "short" ? TESTER : null, filings: null }, over || {});
+}
+const QUEUE = {
+  short: () => [item("short", "NFLX", { status: "expired", createdAt: new Date(Date.now() - 7200000).toISOString(), answeredAt: new Date(Date.now() - 6300000).toISOString(), reason: "The price moved too far from the plan." }), item("short", "TSLA", { status: "declined", createdAt: new Date(Date.now() - 3600000).toISOString(), answeredAt: new Date(Date.now() - 3500000).toISOString(), reason: "You said no." }),
+    item("short", "AMD", { createdAt: new Date(Date.now() - 180000).toISOString() }), item("short", "SMH", { createdAt: new Date(Date.now() - 120000).toISOString() }), item("short", "XLE")],
+  long: () => [item("long", "GE")],
+};
+const TRADES = [["META", 44.1, "target"], ["XLK", -12.4, "stop"], ["JPM", 6.3, "end of day"], ["AMD", -8.2, "end of day"]].map(([ticker, pnl, reason], i) => ({ ticker, pnl, reason, entry: 100, exit: 100 + pnl / 10, qty: 10, exitTs: new Date(Date.now() - (4 - i) * 86400000).toISOString() }));
+const queue = (root, floor, items) => write(path.join(root, "Trade", "data", floor, "queue.json"), JSON.stringify({ v: 1, floor, updatedAt: new Date().toISOString(), items }));
+// what an engine that knows V2 writes on top of data()
+function v2(root, floor) {
+  const d = path.join(root, "Trade", "data", floor);
+  write(path.join(d, "watch.json"), JSON.stringify(watch(floor))); queue(root, floor, QUEUE[floor]()); write(path.join(d, "trades.json"), JSON.stringify(TRADES));
+}
 const project = (root, name) => write(path.join(root, name, "Notes", name + " To-Do.md"), "# " + name + " To-Do\n\n## Next\n");
 const engine = (root) => write(path.join(root, "Trade", "engine", "run.js"), ENGINE);
 function data(root, floor, over) {
   const d = path.join(root, "Trade", "data", floor);
   write(path.join(d, "state.json"), JSON.stringify(state(floor, over))); write(path.join(d, "events.jsonl"), events(floor)); write(path.join(d, "equity.json"), JSON.stringify(equity(floor)));
+}
+
+// a saved conversation for a project, so the chat has something to scroll (call from boot's setup, before the app starts)
+function chat(root, proj, name, turns) {
+  const msgs = []; for (let i = 0; i < turns; i++) msgs.push({ r: "user", text: "Question " + (i + 1) + " about the floor?" }, { r: "asst", blocks: [{ k: "text", text: "Answer " + (i + 1) + ". The desks looked at it and nothing passed every check, so no order was made." }] });
+  write(path.join(path.dirname(root), "chats", "chat-" + proj + ".json"), JSON.stringify({ id: "chat-" + proj, title: name + " talk", proj, projName: name, cwd: path.join(root, name), model: "", sessionId: "", created: Date.now(), updated: Date.now(), msgs }));
 }
 
 // Boots the app hidden on a temp user-data folder and a fixture projects root. Returns helpers once the window is ready.
@@ -83,4 +162,4 @@ async function boot(prefix, setup) {
   const until = async (code, ms = 8000) => { const t = Date.now(); for (;;) { try { if (await ev(code)) return true; } catch (e) {} if (Date.now() - t > ms) return false; await sleep(150); } };
   return { app, win, wc, root, tmp, errors, sleep, ev, until, size };
 }
-module.exports = { boot, project, engine, data, state, write };
+module.exports = { boot, chat, project, engine, data, v2, queue, item, watch, state, write };

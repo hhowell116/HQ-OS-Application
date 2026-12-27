@@ -709,6 +709,7 @@
   }
   function paintHud() {
     if (window.HQTowerChat) HQTowerChat.sync();
+    if (window.HQTrade) HQTrade.room(interior && interior.f.side ? interior.f.side : "");
     if (!interior) return; const f = interior.f, lst = [...interior.members.values()], w = lst.filter((o) => o.working).length, p = projectList().find((x) => x.id === f.id) || {};
     $("#tw-openhq").classList.toggle("hidden", f.kind !== "lobby"); pen.classList.toggle("hidden", !(f.kind === "project" && !f.stonks && !f.side)); pen.style.left = ($("#tw-htitle").offsetWidth + 10) + "px";
     if (f.kind === "lobby") { const ps = projectList(); $("#tw-htitle").textContent = "G · LOBBY"; $("#tw-hstat").textContent = ps.length + " floors · " + T.groups.total + " working · " + ps.reduce((a, x) => a + x.wait, 0) + " need you · click a row to ride up"; return; }
@@ -847,6 +848,7 @@
   }
   function show(on) {
     T.on = on; view.classList.toggle("on", on); if (!on && window.HQTowerChat) HQTowerChat.close();
+    if (!on && window.HQTrade) HQTrade.room("");
     if (!on) { clearInterval(T.poll); if (T.mode === "int" || T.flight) { T.flight = null; T.mode = "ext"; T.e = 0; destroyInterior(); T.cur = null; hud.classList.add("hidden"); labelsEl.classList.remove("gone"); hintEl.textContent = HINT; } return; }
     ensure(); hintEl.textContent = HINT; refreshTeams(); sync(); resize(); setPaused();
     clearInterval(T.poll); T.poll = setInterval(() => { if (T.on) { sync(); } }, 2500);

@@ -1,8 +1,10 @@
 // Trading floor, main-process side: finds <projectsRoot>/Trade, keeps `engine/run.js loop` running, reads the data
-// files for the floor screen and runs the stop / resume commands. No Trade project = everything here stays quiet.
-// There is deliberately no live-trading call of any kind.
+// files for the floor screen and runs the stop / resume / answer / chart commands. No Trade project = everything here
+// stays quiet. There is deliberately no live-trading call of any kind: "answer" only records a yes or no.
 const fs = require("fs"), path = require("path"), cp = require("child_process");
-const FLOORS = ["short", "long"], FILES = ["state.json", "events.jsonl", "equity.json"];
+const FLOORS = ["short", "long"], FILES = ["state.json", "events.jsonl", "equity.json", "watch.json", "queue.json", "trades.json"];
+const ANSWERS = ["yes", "no"], TFS = ["1D", "5D", "1M", "1Y"], TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/, ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/;
+const WATCH = ["thinking", "waiting", "held", "close", "watching", "passed"], QUEUE = ["waiting", "approved", "declined", "expired"];
 
 module.exports = ({ ipcMain, app, getSettings, send }) => {
   const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch (e) { return false; } };
@@ -43,6 +45,10 @@ module.exports = ({ ipcMain, app, getSettings, send }) => {
   const str = (v, n = 300) => (typeof v === "string" ? v.slice(0, n) : typeof v === "number" && isFinite(v) ? String(v) : "");
   const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
   const arr = (v) => (Array.isArray(v) ? v : []);
+  const list = (v, n) => arr(v).filter((x) => typeof x === "string" && x).slice(0, n).map((x) => x.slice(0, 300));
+  const tm = (v) => (typeof v === "number" && isFinite(v) ? (v < 1e12 ? v * 1000 : v) : typeof v === "string" ? v.slice(0, 40) : null); // a time: ms, seconds or text
+  const ticker = (v) => (typeof v === "string" && TICKER.test(v) ? v : "");
+  const market = (v) => (v === "open" || v === "closed" ? v : "");
   function readText(f, tail) {
     const size = fs.statSync(f).size, max = 2 * 1024 * 1024;
     if (size <= max) return fs.readFileSync(f, "utf8");
@@ -55,7 +61,7 @@ module.exports = ({ ipcMain, app, getSettings, send }) => {
     if (!obj(j) || j.v !== 1) return null;
     const idea = obj(j.idea), proof = obj(j.proof), data = obj(j.data);
     return {
-      floor: str(j.floor, 8), updatedAt: str(j.updatedAt, 40) || num(j.updatedAt), market: j.market === "open" ? "open" : j.market === "closed" ? "closed" : "",
+      floor: str(j.floor, 8), updatedAt: str(j.updatedAt, 40) || num(j.updatedAt), market: market(j.market),
       stopped: j.stopped === true, stopReason: str(j.stopReason), equity: num(j.equity), startEquity: num(j.startEquity), today: num(j.today), vsSpy: num(j.vsSpy), say: str(j.say, 400),
       desks: arr(j.desks).slice(0, 5).map((d) => ({ id: str(d && d.id, 40), name: str(d && d.name, 40), job: str(d && d.job) })),
       idea: idea ? { id: str(idea.id, 80), ticker: str(idea.ticker, 12), step: typeof idea.step === "number" ? idea.step : str(idea.step, 40), result: str(idea.result, 20) } : null,
@@ -64,9 +70,34 @@ module.exports = ({ ipcMain, app, getSettings, send }) => {
       data: data ? { ok: data.ok !== false, note: str(data.note), asOf: str(data.asOf, 40) } : null,
     };
   }
+  function extras(x) { // the facts a watched stock and a queue item share
+    const p = obj(x.plan), t = obj(x.tester);
+    return {
+      for: list(x.for, 8), against: list(x.against, 8), filings: str(x.filings, 600),
+      plan: p && num(p.entry) != null && num(p.stop) != null ? { entry: p.entry, stop: p.stop, target: num(p.target), dollars: num(p.dollars), maxLoss: num(p.maxLoss) } : null,
+      tester: t && num(t.cases) != null ? { cases: t.cases, wonPct: num(t.wonPct), avg: num(t.avg) } : null,
+    };
+  }
+  function cleanWatch(j) {
+    if (!obj(j) || j.v !== 1 || !Array.isArray(j.stocks)) return null;
+    return { updatedAt: tm(j.updatedAt), market: market(j.market), stocks: j.stocks.filter((x) => obj(x) && ticker(x.ticker)).slice(0, 300).map((x) => Object.assign({
+      ticker: x.ticker, name: str(x.name, 80), group: str(x.group, 40), price: num(x.price), changePct: num(x.changePct), asOf: tm(x.asOf), status: WATCH.includes(x.status) ? x.status : "watching",
+      note: str(x.note, 300), near: Math.max(0, Math.min(1, num(x.near) || 0)), checks: arr(x.checks).filter(obj).slice(0, 14).map((c) => ({ label: str(c.label, 160), ok: typeof c.ok === "boolean" ? c.ok : null, value: str(c.value, 80) })),
+      score: obj(x.score) && num(x.score.bull) != null && num(x.score.bear) != null ? { bull: x.score.bull, bear: x.score.bear } : null,
+      spark: arr(x.spark).filter((v) => num(v) != null).slice(-60),
+    }, extras(x))) };
+  }
+  function cleanQueue(j) {
+    if (!obj(j) || j.v !== 1 || !Array.isArray(j.items)) return null;
+    return { updatedAt: tm(j.updatedAt), items: j.items.filter((x) => obj(x) && typeof x.id === "string" && ID.test(x.id) && ticker(x.ticker) && x.side === "buy" && QUEUE.includes(x.status)).slice(-100).map((x) => Object.assign({
+      id: x.id, ticker: x.ticker, name: str(x.name, 80), status: x.status, createdAt: tm(x.createdAt), expiresAt: tm(x.expiresAt), answeredAt: tm(x.answeredAt),
+      reason: str(x.reason), why: str(x.why), priceThen: num(x.priceThen), priceNow: num(x.priceNow),
+    }, extras(x))) };
+  }
+  const cleanTrades = (j) => (Array.isArray(j) ? j.filter((t) => obj(t) && ticker(t.ticker) && num(t.pnl) != null).slice(-60).reverse().map((t) => ({ ticker: t.ticker, pnl: t.pnl, entry: num(t.entry), exit: num(t.exit), exitTs: tm(t.exitTs), reason: str(t.reason, 80) })) : null);
   const last = {}; // last good state per file path, so one bad read does not blank the screen
   function read(floor) {
-    const d = tradeDir(), out = { floor, project: !!d, engine: !!script(), running: !!child, state: null, events: [], equity: [], bad: [] };
+    const d = tradeDir(), out = { floor, project: !!d, engine: !!script(), running: !!child, state: null, events: [], equity: [], watch: null, queue: null, trades: [], bad: [] };
     if (!d) return out;
     const at = (n) => path.join(d, "data", floor, n);
     const load = (name, fn, tail) => {
@@ -79,27 +110,87 @@ module.exports = ({ ipcMain, app, getSettings, send }) => {
       try { const e = JSON.parse(l); if (!obj(e)) return null; return { ts: str(e.ts, 40) || num(e.ts), ideaId: str(e.ideaId, 80), ticker: str(e.ticker, 12), step: typeof e.step === "number" ? e.step : str(e.step, 40), desk: str(e.desk, 40), text: str(e.text, 400), result: str(e.result, 20) }; } catch (x) { return null; }
     }).filter(Boolean), true) || [];
     out.equity = load("equity.json", (t) => { const j = JSON.parse(t); return Array.isArray(j) ? j.filter((p) => p && /^\d{4}-\d{2}-\d{2}/.test(str(p.d)) && num(p.floor) != null && num(p.spy) != null).slice(-1500).map((p) => ({ d: p.d.slice(0, 10), floor: p.floor, spy: p.spy })) : null; }) || [];
+    // an older engine writes none of these three
+    out.watch = load("watch.json", (t) => cleanWatch(JSON.parse(t))) || null;
+    out.queue = load("queue.json", (t) => cleanQueue(JSON.parse(t))) || null;
+    out.trades = load("trades.json", (t) => cleanTrades(JSON.parse(t))) || [];
     return out;
   }
 
-  // ---------- stop / resume: report success only after state.json agrees ----------
+  // ---------- commands ----------
+  const run = (s, args, opts) => new Promise((res) => cp.execFile(process.execPath, [s, ...args], Object.assign({ cwd: path.dirname(s), windowsHide: true, timeout: 15000, env: env() }, opts), (e, so, se) => res({ err: e ? (String(se || so || e.message).trim().split("\n").pop() || "it failed").slice(0, 160) : "", out: String(so || "") })));
+  const pause = () => new Promise((done) => setTimeout(done, 200));
+
+  // stop / resume: report success only after state.json agrees
   async function command(cmd, floor) {
     if (!FLOORS.includes(floor)) return { ok: false, err: "Unknown floor" };
     const s = script(); if (!s) return { ok: false, noEngine: true, err: "There is no trading engine here." };
-    const err = await new Promise((res) => cp.execFile(process.execPath, [s, cmd, floor], { cwd: path.dirname(s), windowsHide: true, timeout: 15000, env: env() }, (e, so, se) => res(e ? (String(se || so || e.message).trim().split("\n").pop() || "it failed").slice(0, 160) : "")));
+    const { err } = await run(s, [cmd, floor]);
     if (err) return { ok: false, err: "The engine reported: " + err };
     const want = cmd === "stop";
     for (let i = 0; i < 20; i++) {
       try { const st = JSON.parse(readText(path.join(tradeDir(), "data", floor, "state.json"))); if (st && st.stopped === want) { send("trade", { floor }); return { ok: true }; } } catch (e) {}
-      await new Promise((r) => setTimeout(r, 200));
+      await pause();
     }
     send("trade", { floor });
     return { ok: false, err: "The engine ran, but its data file does not confirm it." };
   }
 
+  // answer: Hayden's yes or no. What happened is whatever queue.json says afterwards, never what was asked for.
+  const itemOf = (floor, id) => { try { const q = cleanQueue(JSON.parse(readText(path.join(tradeDir(), "data", floor, "queue.json")))); return q && q.items.find((x) => x.id === id); } catch (e) { return null; } };
+  const answering = new Set();
+  async function answer(floor, id, yn) {
+    if (!FLOORS.includes(floor) || typeof id !== "string" || !ID.test(id) || !ANSWERS.includes(yn)) return { ok: false, err: "That answer was not understood." };
+    const s = script(); if (!s) return { ok: false, err: "There is no trading engine here, so the answer was not saved." };
+    if (!itemOf(floor, id)) return { ok: false, err: "That suggestion is not in the queue any more." };
+    const key = floor + "|" + id; if (answering.has(key)) return { ok: false, err: "Still sending the first answer." };
+    answering.add(key);
+    try {
+      const r = await run(s, ["answer", floor, id, yn], { timeout: 30000 });
+      let note = ""; try { note = str(JSON.parse(r.out.trim().split("\n").pop()).note, 200); } catch (e) {}
+      for (let i = 0; i < (r.err ? 1 : 15); i++) {
+        const it = itemOf(floor, id);
+        if (it && it.status !== "waiting") return { ok: true, status: it.status, reason: it.reason };
+        await pause();
+      }
+      return { ok: false, err: note || (r.err ? "The engine reported: " + r.err : "The engine ran, but the queue does not show your answer.") };
+    } finally { answering.delete(key); send("trade", { floor }); }
+  }
+
+  // chart: the engine prints cached bars. Kept here for a minute, at most two engine calls at a time.
+  const charts = new Map(), queued = []; let busy = 0;
+  const known = (t) => FLOORS.some((f) => { const d = read(f); return [d.watch && d.watch.stocks, d.queue && d.queue.items, d.state && d.state.holdings].some((l) => (l || []).some((x) => x.ticker === t)); });
+  function cleanChart(t, tf, out) {
+    let j; try { j = JSON.parse(out.trim()); } catch (e) { try { j = JSON.parse(out.trim().split("\n").pop()); } catch (x) { return { ok: false, err: "The engine sent no chart." }; } }
+    if (!obj(j) || j.ticker !== t || j.tf !== tf || !Array.isArray(j.bars)) return { ok: false, err: str(obj(j) && j.error, 160) || "The engine sent no chart." };
+    const avg = Array.isArray(j.avg) && j.avg.length === j.bars.length ? j.avg : null, bars = [], line = [];
+    j.bars.forEach((b, i) => { if (!obj(b) || tm(b.t) == null || [b.o, b.h, b.l, b.c].some((v) => num(v) == null)) return; bars.push({ t: tm(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: num(b.v) }); line.push(avg ? num(avg[i]) : null); });
+    return { ok: true, ticker: t, tf, asOf: tm(j.asOf), note: str(j.note, 200), bars: bars.slice(-1200), avg: avg ? line.slice(-1200) : null };
+  }
+  async function chart(t, tf) {
+    if (!ticker(t) || !TFS.includes(tf)) return { ok: false, err: "Unknown stock or range." };
+    const s = script(); if (!s) return { ok: false, err: "There is no trading engine here to draw charts." };
+    if (!known(t)) return { ok: false, err: "That stock is not on a list." };
+    const key = s + "|" + t + "|" + tf, hit = charts.get(key);
+    if (hit && Date.now() - hit.at < 60000) return hit.p;
+    const p = (async () => {
+      while (busy >= 2) await new Promise((done) => queued.push(done));
+      busy++;
+      try {
+        const r = await run(s, ["chart", t, tf], { timeout: 25000, maxBuffer: 4 * 1024 * 1024 });
+        return r.err ? { ok: false, err: /usage:/i.test(r.err) ? "This engine can\u2019t draw charts yet." : "The engine could not load this chart. " + r.err } : cleanChart(t, tf, r.out);
+      } finally { busy--; const w = queued.shift(); if (w) w(); }
+    })();
+    charts.set(key, { at: Date.now(), p }); if (charts.size > 80) charts.delete(charts.keys().next().value);
+    p.then((v) => { if (!v.ok) charts.delete(key); });
+    return p;
+  }
+
   ipcMain.handle("trade-read", (_, floor) => (FLOORS.includes(floor) ? read(floor) : null));
   ipcMain.handle("trade-stop", (_, floor) => command("stop", floor));
   ipcMain.handle("trade-resume", (_, floor) => command("resume", floor));
+  ipcMain.handle("trade-answer", (_, a) => { const q = obj(a) || {}; return answer(q.floor, q.id, q.answer); });
+  ipcMain.handle("trade-chart", (_, a) => { const q = obj(a) || {}; return chart(q.ticker, q.tf); });
 
   // watch by modification time: covers a loop started elsewhere and a project that appears later
   const seen = {};

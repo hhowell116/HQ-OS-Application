@@ -134,11 +134,18 @@ function teamOffer() {
 }
 
 async function selectProject(id) {
-  if (!id) return; S.cur = id; renderProjects();
+  if (!id) return;
+  if (S.cur && S.cur !== id) swapDraft(S.cur, id); // half-typed text and pictures stay with the project they were written for
+  S.cur = id; renderProjects();
   S.detail = await hq.project(id); renderDetail(); REV.items = []; renderReview(); loadReview();
   // jump to this project's latest conversation
-  const list = await hq.chatList(id); await fillConvPick(list);
-  if (list.length) openConv(list[0].id); else { S.conv = null; renderLog(); }
+  const list = await hq.chatList(id); if (S.cur !== id) return; await fillConvPick(list);
+  if (list.length) await openConv(list[0].id); else { S.conv = null; renderLog(); }
+}
+function swapDraft(from, to) {
+  const ta = $("#input"), all = S.drafts || (S.drafts = {}), next = all[to];
+  all[from] = { text: ta.value, attach: S.attach || [] };
+  ta.value = next ? next.text : ""; S.attach = next ? next.attach : []; renderAttach(); autosize();
 }
 
 function renderDetail() {
@@ -191,7 +198,7 @@ async function fillConvPick(list) {
   list.forEach((c) => { const o = el("option", "", (c.busy ? "● " : "") + c.title); o.value = c.id; sel.append(o); });
   if (S.conv) sel.value = S.conv.id;
 }
-async function openConv(id) { S.conv = await hq.chatGet(id); $("#conv-pick").value = id; $("#model-pick").value = (S.conv && S.conv.model) || ""; S.follow = true; renderLog(); }
+async function openConv(id) { const at = S.cur, conv = await hq.chatGet(id); if (S.cur !== at) return; S.conv = conv; $("#conv-pick").value = id; $("#model-pick").value = (S.conv && S.conv.model) || ""; S.follow = true; renderLog(); }
 
 function renderLog() {
   const log = $("#log"), c = S.conv; const fromBottom = log.scrollHeight - log.scrollTop; log.textContent = "";
@@ -384,7 +391,7 @@ hq.on("todo-changed", async (id) => { if (id === S.cur) { S.detail = await hq.pr
 
 { const l = $("#log"); let userScroll = 0; const mark = () => (userScroll = Date.now());
   ["wheel", "touchmove", "mousedown", "keydown"].forEach((ev) => l.addEventListener(ev, mark, { passive: true }));
-  l.addEventListener("scroll", () => { if (Date.now() - userScroll < 800) S.follow = l.scrollHeight - l.scrollTop - l.clientHeight < 40; });
+  l.addEventListener("scroll", () => { if (l.clientHeight && Date.now() - userScroll < 800) S.follow = l.scrollHeight - l.scrollTop - l.clientHeight < 40; });
   // any layout change (view switch, panel open, fold, resize) re-pins to the bottom while following
   new ResizeObserver(() => { if (S.follow) l.scrollTop = l.scrollHeight; }).observe(l);
   window.HQPinLog = () => { S.follow = true; l.scrollTop = l.scrollHeight; }; }
@@ -596,7 +603,7 @@ function setView(v, welcome) {
   const neb = v === "home"; document.body.classList.toggle("in-nebula", neb); $("#nebula-view").classList.toggle("hidden", !neb); if (window.HQNebula) window.HQNebula.show(neb); if (window.HQHome) window.HQHome.show(neb, neb && !!welcome);
   const tw = v === "tower"; document.body.classList.toggle("in-tower", tw); $("#tower-view").classList.toggle("hidden", !tw); if (window.HQTower) window.HQTower.show(tw);
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
-  requestAnimationFrame(() => window.HQPinLog && window.HQPinLog());
+  requestAnimationFrame(() => S.follow !== false && window.HQPinLog && window.HQPinLog()); // a reader who scrolled up keeps their place
   if (tw || trade) { const ae = document.activeElement; if (ae && ae.blur) ae.blur(); } else $("#input").focus();
 }
 window.HQView = setView;

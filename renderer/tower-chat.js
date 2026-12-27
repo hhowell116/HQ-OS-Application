@@ -5,7 +5,7 @@
   const $ = (s) => document.querySelector(s);
   const view = $("#tower-view"), consoleEl = $("#console");
   if (!view || !consoleEl) return;
-  let open = false, marker = null, seq = 0, openFor = null; const unread = new Set(); // openFor: project the open panel is showing
+  let open = false, seq = 0, openFor = null; const unread = new Set(); // openFor: project the open panel is showing
 
   const panel = document.createElement("aside"); panel.id = "tw-chat"; panel.className = "hidden";
   panel.innerHTML = '<div class="twc-h"><span class="twc-t" id="twc-t"></span><span class="twc-s" id="twc-s"></span><button class="ghost" id="twc-x" title="Close chat (Esc when idle)">&#10005;</button></div><div class="twc-tabs" id="twc-tabs"></div><div class="twc-b" id="twc-b"></div><div class="twc-pane p-review" id="twp-review"></div><div class="twc-pane p-next" id="twp-next"></div><div class="twc-pane p-wait" id="twp-wait"></div><div class="twc-pane p-task" id="twp-task"></div>';
@@ -103,8 +103,8 @@
   }
 
   async function openChat(focus, wantTab) {
-    const f = floorNow(); if (!f || !available()) return; const p = projFor(f), my = ++seq; openFor = p.id;
-    if (!open) { marker = document.createComment("console-home"); consoleEl.before(marker); body.append(consoleEl); open = true; }
+    const f = floorNow(); if (!T().on || !f || !available()) return; const p = projFor(f), my = ++seq; openFor = p.id; // never from a hidden tower: the chat may be docked elsewhere
+    HQDock.take("tower", body, closeChat); open = true;
     consoleEl.classList.add("in-tower-chat"); if (window.HQTower && HQTower.termFocus) HQTower.termFocus(true); // camera pushes toward this floor's terminal
     panel.classList.remove("hidden"); requestAnimationFrame(() => panel.classList.add("show")); view.classList.add("chat-open");
     panel.style.setProperty("--fc", "#" + f.color.getHexString());
@@ -112,17 +112,17 @@
     $("#twc-s").textContent = f.kind === "deck" ? "general chat (" + p.name + ")" : "chat · Esc closes";
     unread.delete(p.id); paintBtn();
     if (dataFor !== p.id) { data = null; rvOpen = null; } if (wantTab) tab = wantTab; paintTabs(); if (tab === "task") paintTask(); else if (tab !== "chat") { paintPanes(); refresh(); } else refresh();
-    if (S.cur !== p.id) { await selectProject(p.id); if (my !== seq) return; } else if (window.HQPinLog) HQPinLog();
-    if (window.HQPinLog) requestAnimationFrame(HQPinLog);
+    if (S.cur !== p.id) { await selectProject(p.id); if (my !== seq) return; }
+    requestAnimationFrame(HQDock.settle);
     if (focus && tab === "chat") $("#input").focus();
   }
   function closeChat() {
     ++seq; if (window.HQTower && HQTower.termFocus) HQTower.termFocus(false); // camera eases back
     if (!open) { paintBtn(); return; }
     open = false; openFor = null; tab = "chat"; panel.classList.remove("show"); view.classList.remove("chat-open"); consoleEl.classList.remove("in-tower-chat");
-    if (marker && marker.parentNode) { marker.replaceWith(consoleEl); } marker = null;
+    HQDock.release("tower"); // a no-op when another view already took the chat
     setTimeout(() => { if (!open) panel.classList.add("hidden"); }, 260);
-    if (window.HQPinLog) requestAnimationFrame(HQPinLog); paintBtn();
+    paintBtn();
   }
   function paintBtn() {
     const f = floorNow(), p = projFor(f), on = available() && !open;
