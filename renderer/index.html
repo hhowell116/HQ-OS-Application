@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="files.css">
 <link rel="stylesheet" href="artifact.css">
 <link rel="stylesheet" href="tower.css">
+<link rel="stylesheet" href="trade.css">
 </head>
 <body class="booting">
 <div class="grid-bg"></div><div class="scan"></div>
@@ -159,6 +160,30 @@
   <div id="tw-fade"></div>
   <div class="tw-hint" id="tw-hint"></div>
 </section>
+<section class="trade-view hidden" id="trade-view" aria-label="Trading floor">
+  <header class="tr-head">
+    <div class="tr-seg" id="tr-floor" role="group" aria-label="Floor"><button data-v="short">Short term</button><button data-v="long">Long term</button></div>
+    <button class="tr-link" id="tr-team" title="The Trade project's agents and chat, on its tower floor">Team and chat</button>
+    <span class="tr-note" id="tr-note" role="status"></span>
+    <div class="tr-seg" id="tr-mode" role="group" aria-label="Money"><button data-v="paper">Paper</button><button data-v="live">Live</button></div>
+    <button class="tr-stop" id="tr-stop">Stop trading</button>
+  </header>
+  <section class="tr-hero"><b id="tr-eq"></b><span id="tr-eqd"></span></section>
+  <div class="tr-main">
+    <div class="tr-scene" id="tr-scene" role="group" aria-label="Agents working on the current idea"><div class="tr-card" id="tr-card"></div></div>
+    <div class="tr-say" id="tr-say" aria-live="polite"></div>
+    <button class="tr-link" id="tr-resume-one" hidden>Resume this floor</button>
+    <div class="tr-lock"><b>Live is locked</b><p id="tr-lockp"></p><div class="tr-bar" id="tr-lockbar"><i id="tr-lockfill"></i></div><p id="tr-lockn"></p><div class="tr-bar" id="tr-lockbar2" hidden><i id="tr-lockfill2"></i></div><p id="tr-lockn2" hidden></p></div>
+  </div>
+  <section class="tr-low">
+    <div>
+      <h2><span class="tr-key"><i style="background:var(--acc)"></i>This floor</span><span class="tr-key"><i style="background:var(--sp)"></i>S&amp;P 500</span><button class="tr-link" id="tr-tb">Show table</button></h2>
+      <div class="tr-cw"><svg id="tr-chart" tabindex="0" role="img"></svg><div id="tr-tbl" hidden></div><p class="tr-empty" id="tr-nochart" hidden>The chart starts after the first trading day.</p><div class="tr-tip" id="tr-tip"></div></div>
+    </div>
+    <div><h2>Holding now</h2><div id="tr-holds"></div></div>
+  </section>
+  <aside class="tr-side" id="tr-side" aria-label="Details"><button class="tr-link" id="tr-x">Close</button><div id="tr-sb"></div></aside>
+</section>
 <section class="nebula-view hidden" id="nebula-view">
   <div id="nb-stage"></div>
   <div class="nb-bar"><span class="nb-ttl">&#9672; HOME</span><span class="nb-sub" id="nb-count">scanning…</span><span class="spacer"></span>
@@ -208,6 +233,8 @@
 <script src="shapes.js"></script>
 <script src="nebula.js"></script>
 <script src="home.js"></script>
+<script src="trade3d.js"></script>
+<script src="trade.js"></script>
 <script src="tower-chat.js"></script>
 <script src="tower.js"></script>
 <script src="signin.js"></script>

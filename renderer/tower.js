@@ -121,12 +121,15 @@
   function floorColor(p, i) { if (p && /^(stonks|stocks|trading)$/i.test(p.name)) return new THREE.Color("hsl(92,36%,46%)"); if (Number.isInteger(i)) return new THREE.Color(FLOOR_PALETTE[i % FLOOR_PALETTE.length]); /* trading floor: the hash hue was a neon yellow that flared in lights + bloom; muted moss-green fits neon-noir */ if (p && p.accent) { try { return new THREE.Color(p.accent); } catch (e) {} } return new THREE.Color(`hsl(${hueOf(p ? p.name : "x")},85%,58%)`); }
   const disposeGroup = (g) => { g.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); }); }); };
 
+  const isTrade = (p) => !!(window.HQTrade && HQTrade.isTrade(p));
   function rebuild(list) {
     if (!T.ready) return;
     for (const c of [...tower.children]) { tower.remove(c); disposeGroup(c); }
     if (win) { win.dispose && win.dispose(); }
     T.floors = []; winData = []; labelsEl.textContent = ""; svg.textContent = "";
-    const defs = [{ kind: "lobby", id: "__lobby", name: "LOBBY", color: new THREE.Color(0x19e3d0) }].concat(list.map((p, i) => ({ kind: "project", id: p.id, name: p.name, p, color: floorColor(p, i) })), [{ kind: "deck", id: "__deck", name: "COMMAND DECK", color: new THREE.Color(`rgb(${accRgb[0]},${accRgb[1]},${accRgb[2]})`) }]);
+    // the Trade project gets two floors (long term below, short term above); both open the trading floor screen with that side picked
+    const rows = list.flatMap((p) => (isTrade(p) ? [{ p, side: "long", name: p.name + " \u00b7 Long term" }, { p, side: "short", name: p.name + " \u00b7 Short term" }] : [{ p, name: p.name }]));
+    const defs = [{ kind: "lobby", id: "__lobby", name: "LOBBY", color: new THREE.Color(0x19e3d0) }].concat(rows.map((r, i) => ({ kind: "project", id: r.p.id, name: r.name, side: r.side, p: r.p, color: floorColor(r.p, i) })), [{ kind: "deck", id: "__deck", name: "COMMAND DECK", color: new THREE.Color(`rgb(${accRgb[0]},${accRgb[1]},${accRgb[2]})`) }]);
     const n = defs.length; let y = 0;
     const edgeG = [];
     defs.forEach((d, i) => {
@@ -188,11 +191,12 @@
     const lst = projectList(), by = new Map(lst.map((p) => [p.id, p]));
     for (const f of T.floors) {
       const l = f.lbl; if (!l) continue; let st = "";
-      if (f.kind === "project") { const p = by.get(f.id); if (p) st = (p.hasTodo ? p.next + " next" : "no to-do") + " · " + p.wait + " need you · " + p.review + " review"; }
+      if (f.side) st = f.side + " term trading desks \u00b7 paper";
+      else if (f.kind === "project") { const p = by.get(f.id); if (p) st = (p.hasTodo ? p.next + " next" : "no to-do") + " · " + p.wait + " need you · " + p.review + " review"; }
       else if (f.kind === "deck") st = "HQ host · " + T.teams.core.length + " core agents · command deck";
       else st = "entrance · open HQ";
       l.stat.textContent = st;
-      { const rv = f.kind === "project" && by.get(f.id) ? by.get(f.id).review : 0; l.rbadge.classList.toggle("hidden", !rv); if (rv) l.rbadge.textContent = rv + " review"; }
+      { const rv = f.kind === "project" && f.side !== "long" && by.get(f.id) ? by.get(f.id).review : 0; l.rbadge.classList.toggle("hidden", !rv); if (rv) l.rbadge.textContent = rv + " review"; }
       l.badge.classList.toggle("hidden", !f.n); l.badge.textContent = "● " + f.n + " working";
       l.box.classList.toggle("act", f.n > 0);
     }
@@ -200,9 +204,9 @@
 
   // ---------- activity -> floors ----------
   function applyActivity() {
-    const projs = T.floors.filter((f) => f.kind === "project").map((f) => ({ id: f.id, name: f.name, folder: f.p.folder }));
+    const projs = T.floors.filter((f) => f.kind === "project" && f.side !== "long").map((f) => ({ id: f.id, name: f.p.name, folder: f.p.folder })); // one entry per project
     T.groups = HQActivity.groups(projs); let total = 0;
-    for (const f of T.floors) { f.n = f.kind === "project" ? (T.groups.byProj.get(f.id) || []).length : f.kind === "deck" ? T.groups.deck.length : 0; if (f.stonks && window.HQFloor && HQFloor.running()) f.n = Math.max(f.n, 1); total += f.n; }
+    for (const f of T.floors) { f.n = f.kind === "project" && f.side !== "long" ? (T.groups.byProj.get(f.id) || []).length : f.kind === "deck" ? T.groups.deck.length : 0; if (f.stonks && window.HQFloor && HQFloor.running()) f.n = Math.max(f.n, 1); total += f.n; }
     paintLabels(); trackFeed();
     // monitor glows
     if (deskLights) for (const f of T.floors) { const team = f.kind === "project" ? Math.min(MAXD, Math.max(teamOf(f.id).length + 0, f.n)) : f.kind === "deck" ? Math.min(MAXD, T.teams.core.length + 1) : 0; f.nDesk = team; }
@@ -331,9 +335,11 @@
     labelsEl.classList.remove("gone"); hintEl.textContent = HINT; hud.classList.add("hidden"); setPaused();
   }
   const HINT = "hover a floor · click or scroll in to enter · drag to orbit · Ctrl+D demo · Esc back";
+  // the Trade floors open the trading screen; its team room stays reachable through room() (tower hops and chat still use it)
+  const openTrade = (f) => { if (!f.side || !window.HQTrade) return false; HQTrade.open(f.side); return true; };
   function activate(f) {
     if (T.flight) return;
-    flyIn(f);
+    if (!openTrade(f)) flyIn(f);
   }
 
   // ---------- interior ----------
@@ -704,7 +710,7 @@
   function paintHud() {
     if (window.HQTowerChat) HQTowerChat.sync();
     if (!interior) return; const f = interior.f, lst = [...interior.members.values()], w = lst.filter((o) => o.working).length, p = projectList().find((x) => x.id === f.id) || {};
-    $("#tw-openhq").classList.toggle("hidden", f.kind !== "lobby"); pen.classList.toggle("hidden", !(f.kind === "project" && !f.stonks)); pen.style.left = ($("#tw-htitle").offsetWidth + 10) + "px";
+    $("#tw-openhq").classList.toggle("hidden", f.kind !== "lobby"); pen.classList.toggle("hidden", !(f.kind === "project" && !f.stonks && !f.side)); pen.style.left = ($("#tw-htitle").offsetWidth + 10) + "px";
     if (f.kind === "lobby") { const ps = projectList(); $("#tw-htitle").textContent = "G · LOBBY"; $("#tw-hstat").textContent = ps.length + " floors · " + T.groups.total + " working · " + ps.reduce((a, x) => a + x.wait, 0) + " need you · click a row to ride up"; return; }
     if (f.kind === "deck") { $("#tw-htitle").textContent = "TOP · COMMAND DECK"; $("#tw-hstat").textContent = T.teams.core.length + " core agents · " + w + " working · " + T.groups.deck.length + " general or unmapped"; return; }
     $("#tw-htitle").textContent = "F" + f.i + " · " + f.name.toUpperCase();
@@ -796,7 +802,7 @@
     cv.addEventListener("pointermove", (e) => { const b = cv.getBoundingClientRect(); mouse.set(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1);
       if (T.drag) { const dx = e.clientX - T.drag.x, dy = e.clientY - T.drag.y; moved += Math.abs(dx) + Math.abs(dy); T.az -= dx * 0.006; T.el = clamp(T.el + dy * 0.004, 0.02, 0.9); T.drag.x = e.clientX; T.drag.y = e.clientY; } });
     cv.addEventListener("pointerdown", (e) => { if (T.mode !== "ext" || T.flight) return; T.drag = { x: e.clientX, y: e.clientY }; moved = 0; cv.setPointerCapture(e.pointerId); });
-    cv.addEventListener("pointerup", (e) => { if (T.mode === "int" && !T.flight && interior && interior.term && termHit()) { termClick(); return; } if (T.mode === "int" && !T.flight && interior && interior.lobby) { const h = pickLobby(); if (h && h.type === "row") hopTo(h.f); else if (h && h.type === "hq") enterHQ(); return; } const was = T.drag; T.drag = null; try { cv.releasePointerCapture(e.pointerId); } catch (x) {} if (was && moved < 6 && T.mode === "ext") { const f = pick(); if (f) activate(f); } });
+    cv.addEventListener("pointerup", (e) => { if (T.mode === "int" && !T.flight && interior && interior.term && termHit()) { termClick(); return; } if (T.mode === "int" && !T.flight && interior && interior.lobby) { const h = pickLobby(); if (h && h.type === "row") { if (!openTrade(h.f)) hopTo(h.f); } else if (h && h.type === "hq") enterHQ(); return; } const was = T.drag; T.drag = null; try { cv.releasePointerCapture(e.pointerId); } catch (x) {} if (was && moved < 6 && T.mode === "ext") { const f = pick(); if (f) activate(f); } });
     $("#tw-openhq").onclick = () => (T.mode === "int" && interior && interior.lobby ? enterHQ() : window.HQView && window.HQView("hq"));
     cv.addEventListener("pointerleave", () => { mouse.set(-9, -9); });
     cv.addEventListener("wheel", (e) => { e.preventDefault(); if (T.flight) return;
@@ -857,7 +863,7 @@
   // ---------- rename the floor's project from the HUD (pencil), same IPC and limits as the home card rename ----------
   const pen = document.createElement("button"); pen.id = "tw-hrename"; pen.className = "ghost hidden"; pen.title = "Rename this project"; pen.innerHTML = "&#9998;"; hud.append(pen);
   function startRename() {
-    const f = interior && interior.f; if (!f || f.kind !== "project" || f.stonks || hud.querySelector(".tw-ren")) return;
+    const f = interior && interior.f; if (!f || f.kind !== "project" || f.stonks || f.side || hud.querySelector(".tw-ren")) return;
     const w = document.createElement("div"), inp = document.createElement("input"), er = document.createElement("div"); w.className = "tw-ren"; er.className = "tw-ren-err";
     inp.type = "text"; inp.maxLength = 60; inp.spellcheck = false; inp.value = f.name; w.append(inp, er); hud.append(w); $("#tw-htitle").style.visibility = "hidden"; let busy = false;
     const done = () => { w.remove(); $("#tw-htitle").style.visibility = ""; paintHud(); };
@@ -872,6 +878,6 @@
   }
   pen.onclick = startRename;
 
-  window.HQTower = { debugDesks: (n) => { if (interior) { interior.dbg = n; makeDesks(interior, n); } }, termXY: () => { const I = interior; if (!I || !I.term) return null; const v = new THREE.Vector3(); I.term.scr.getWorldPosition(v); v.project(camera); const b = renderer.domElement.getBoundingClientRect(); return { x: b.left + (v.x * 0.5 + 0.5) * b.width, y: b.top + (-v.y * 0.5 + 0.5) * b.height }; }, termFocus, term: () => interior && interior.term, setFocus: (p) => { if (p && p.pos && p.target) T.focus = { pos: p.pos, target: p.target, fov: p.fov }; }, clearFocus: () => { T.focus = null; }, show, go: (id) => { const f = find(id); if (!f) return; if (T.mode === "int" && T.cur) hopTo(f); else flyIn(f); }, demo: (on) => { if (on !== T.demo) toggleDemo(); }, state: T, enter: (id) => { const f = T.floors.find((x) => x.id === id || x.name.toLowerCase() === String(id).toLowerCase()); if (f) flyIn(f); }, exit: flyOut, hop: (id) => { const f = T.floors.find((x) => x.id === id || x.name.toLowerCase() === String(id).toLowerCase()); if (f) hopTo(f); }, enterHQ, setAz: (a) => { T.az = a; T.autoAz = false; }, summary: () => ({ floors: T.floors.map((f) => ({ name: f.name, kind: f.kind, n: f.n, act: +f.act.toFixed(2) })), total: T.groups.total }) };
+  window.HQTower = { room: (id, side) => { const f = T.floors.find((x) => x.id === id && x.side === side); if (f && T.mode === "ext") flyIn(f); }, debugDesks: (n) => { if (interior) { interior.dbg = n; makeDesks(interior, n); } }, termXY: () => { const I = interior; if (!I || !I.term) return null; const v = new THREE.Vector3(); I.term.scr.getWorldPosition(v); v.project(camera); const b = renderer.domElement.getBoundingClientRect(); return { x: b.left + (v.x * 0.5 + 0.5) * b.width, y: b.top + (-v.y * 0.5 + 0.5) * b.height }; }, termFocus, term: () => interior && interior.term, setFocus: (p) => { if (p && p.pos && p.target) T.focus = { pos: p.pos, target: p.target, fov: p.fov }; }, clearFocus: () => { T.focus = null; }, show, go: (id) => { const f = find(id); if (!f) return; if (T.mode === "int" && T.cur) hopTo(f); else flyIn(f); }, demo: (on) => { if (on !== T.demo) toggleDemo(); }, state: T, enter: (id) => { const f = T.floors.find((x) => x.id === id || x.name.toLowerCase() === String(id).toLowerCase()); if (f) flyIn(f); }, exit: flyOut, hop: (id) => { const f = T.floors.find((x) => x.id === id || x.name.toLowerCase() === String(id).toLowerCase()); if (f) hopTo(f); }, enterHQ, setAz: (a) => { T.az = a; T.autoAz = false; }, summary: () => ({ floors: T.floors.map((f) => ({ name: f.name, kind: f.kind, n: f.n, act: +f.act.toFixed(2) })), total: T.groups.total }) };
   hq.on("todo-changed", () => { if (T.on) setTimeout(sync, 400); });
 })();

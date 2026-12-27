@@ -126,7 +126,7 @@ function createWindow() {
 }
 // Desktop / Start-menu shortcuts carry our AppUserModelID so a pin from them keeps the HQ OS icon.
 function ensureShortcuts() {
-  if (app.isPackaged) return; // the installer makes the shortcuts
+  if (app.isPackaged || process.env.HQ_TEST_HIDDEN) return; // the installer makes the shortcuts; hidden test runs must not repoint them
   const targets = [path.join(app.getPath("desktop"), "HQ OS.lnk"), path.join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs", "HQ OS.lnk")];
   for (const lnk of targets) {
     try { shell.writeShortcutLink(lnk, fs.existsSync(lnk) ? "replace" : "create", { target: ELECTRON, args: `"${__dirname}"`, cwd: __dirname, icon: ICON, iconIndex: 0, appUserModelId: APP_ID, description: "HQ OS command center" }); } catch (e) {}
@@ -314,7 +314,7 @@ app.whenReady().then(() => {
   ipcMain.handle("claude-status", () => INS.authStatus(settings));
   ipcMain.handle("claude-login", async () => { const r = await INS.authLogin(settings); send("settings", pub()); return r; });
   ipcMain.handle("claude-apikey", (_, k) => { try { INS.setApiKey(settings, k); D.saveSettings(SETTINGS_FILE, settings); return { ok: true }; } catch (e) { return { ok: false, err: e.message }; } });
-  ipcMain.handle("restart", () => { app.relaunch(); app.exit(0); });
+  ipcMain.handle("restart", () => { app.relaunch(); app.exit(0); }); // app.exit still stops the trading engine (process exit hook in trade-ipc.js)
   if (!app.isPackaged) {
     // Dev watchers. Changes apply only once they are FINISHED, i.e. committed (Hayden 2026-11-22: no reloads mid-change).
     // File edits just mark what changed; a new commit in app/.git then reloads the window (renderer) or shows the restart chip (main process).
@@ -401,6 +401,7 @@ app.whenReady().then(() => {
   ipcMain.handle("kn-open", (_, rel) => { const S0 = stkDir(), f = path.join(S0, String(rel || "")); if (!f.startsWith(S0) || /\.\./.test(rel)) return false; return require("electron").shell.openPath(f).then(() => true); });
   ipcMain.on("win", (e, a) => { const w = BrowserWindow.fromWebContents(e.sender); if (!w) return; if (a === "min") w.minimize(); else if (a === "max") w.isMaximized() ? w.unmaximize() : w.maximize(); else if (a === "close") w.close(); else if (a === "top") w.setAlwaysOnTop(!w.isAlwaysOnTop()); });
 
+  const trade = require("./trade-ipc.js")({ ipcMain, app, getSettings: () => settings, send }); // trading floor (trade-ipc.js)
   createWindow();
   if (process.env.HQ_SELFTEST) require("./selftest")({ win: () => win, settings, USER, KOKORO, WHISPER, app });
   ensureShortcuts();

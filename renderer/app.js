@@ -450,10 +450,10 @@ $("#add-form").onsubmit = async (e) => { e.preventDefault(); const i = $("#add-i
 document.querySelectorAll(".winbtns button").forEach((b) => (b.onclick = () => hq.win(b.dataset.w)));
 document.addEventListener("keydown", (e) => {
   if (e.key === "F1") { e.preventDefault(); return setView("hq"); }
-  if (e.key === "F4") { e.preventDefault(); if ((S.projects || []).some((p) => /^(stocks|stonks|trading)$/i.test(p.name))) goStonks(); return; }
+  if (e.key === "F4") { e.preventDefault(); if ((S.projects || []).some((p) => isTradeProj(p) || /^(stocks|stonks|trading)$/i.test(p.name))) goStonks(); return; }
   if (e.key === "F5") { e.preventDefault(); return setView(document.body.classList.contains("in-nebula") ? "hq" : "home"); }
   if (e.key === "F2") { e.preventDefault(); return setView(document.body.classList.contains("in-tower") ? "hq" : "tower"); }
-  if (document.body.classList.contains("in-tower")) return; // the tower handles its own keys
+  if (document.body.classList.contains("in-tower") || document.body.classList.contains("in-trade")) return; // the tower and the trading floor handle their own keys
   if (e.ctrlKey && e.key.toLowerCase() === "k") { e.preventDefault(); $("#input").focus(); }
   else if (e.ctrlKey && e.key.toLowerCase() === "n") { e.preventDefault(); newConv(); }
   else if (e.ctrlKey && /^[1-9]$/.test(e.key)) { const p = activeProjects()[+e.key - 1]; if (p) { e.preventDefault(); selectProject(p.id); } }
@@ -583,15 +583,21 @@ $("#needs-pop").onclick = (e) => e.stopPropagation();
 document.addEventListener("click", () => $("#needs-pop").classList.add("hidden"));
 
 // ---------- views: HQ, Home and Tower live in the same window (the Trading Floor is the Stonks floor inside the tower) ----------
-function goStonks() { setView("tower"); if (window.HQTower) HQTower.go("stonks"); }
+// A Trade project has its own trading floor screen (trade.js); the old floor is only reached when there is no Trade project.
+const isTradeProj = (p) => !!(window.HQTrade && HQTrade.isTrade(p));
+window.HQApp = () => S;
+function goStonks() { if ((S.projects || []).some(isTradeProj)) return setView("trade"); setView("tower"); if (window.HQTower) HQTower.go("stonks"); }
 window.HQGoStonks = goStonks;
 function setView(v, welcome) {
   if (v === "nebula") v = "home";
+  const trade = v === "trade", was = document.body.classList;
+  if (trade && window.HQTrade && !was.contains("in-trade")) HQTrade.from(was.contains("in-tower") ? "tower" : was.contains("in-nebula") ? "home" : "hq");
+  was.toggle("in-trade", trade); if ($("#trade-view")) $("#trade-view").classList.toggle("hidden", !trade); if (window.HQTrade) HQTrade.show(trade);
   const neb = v === "home"; document.body.classList.toggle("in-nebula", neb); $("#nebula-view").classList.toggle("hidden", !neb); if (window.HQNebula) window.HQNebula.show(neb); if (window.HQHome) window.HQHome.show(neb, neb && !!welcome);
   const tw = v === "tower"; document.body.classList.toggle("in-tower", tw); $("#tower-view").classList.toggle("hidden", !tw); if (window.HQTower) window.HQTower.show(tw);
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
   requestAnimationFrame(() => window.HQPinLog && window.HQPinLog());
-  if (tw) { const ae = document.activeElement; if (ae && ae.blur) ae.blur(); } else $("#input").focus();
+  if (tw || trade) { const ae = document.activeElement; if (ae && ae.blur) ae.blur(); } else $("#input").focus();
 }
 window.HQView = setView;
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => setView(b.dataset.view)));
@@ -615,7 +621,7 @@ document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => setV
   if (ui.conv && ui.proj === S.cur) { try { await openConv(ui.conv); } catch (e) {} }
   // The boot IPC can resolve before the later <script>s (nebula-lib bundle, nebula.js, home.js, tower.js) have run; setView would then skip HQNebula.show and Home stayed on "scanning" forever.
   if (document.readyState !== "complete") await new Promise((r) => addEventListener("load", r, { once: true }));
-  if (ui.view === "tower") setView("tower"); else if (ui.view === "home" || ui.view === "nebula") setView("home"); else if (!ui.view && (init.settings.startView || "home") === "home") setView("home", true);
+  if (ui.view === "tower" || ui.view === "trade") setView(ui.view); else if (ui.view === "home" || ui.view === "nebula") setView("home"); else if (!ui.view && (init.settings.startView || "home") === "home") setView("home", true);
   requestAnimationFrame(() => document.body.classList.remove("booting")); // start view chosen: reveal (no HQ flash before home)
   hq.agents().then((a) => { S.agents = a; renderAgents(); renderProjects(); });
   hq.usage(false).then((u) => renderUsage(u.usage, u.err));
@@ -684,7 +690,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && REV.cur)
 window.addEventListener("focus", loadReview); setInterval(loadReview, 45000);
 
 // ---------- reload state + dev watchers ----------
-window.addEventListener("beforeunload", () => sessionStorage.setItem("hqui", JSON.stringify({ proj: S.cur, conv: S.conv && S.conv.id, view: document.body.classList.contains("in-tower") ? "tower" : document.body.classList.contains("in-nebula") ? "home" : "hq", hide: !!S.hideChat })));
+window.addEventListener("beforeunload", () => sessionStorage.setItem("hqui", JSON.stringify({ proj: S.cur, conv: S.conv && S.conv.id, view: document.body.classList.contains("in-trade") ? "trade" : document.body.classList.contains("in-tower") ? "tower" : document.body.classList.contains("in-nebula") ? "home" : "hq", hide: !!S.hideChat })));
 hq.on("code-changed", () => $("#restart-chip").classList.remove("hidden"));
 hq.codePending().then((f) => f && $("#restart-chip").classList.remove("hidden")).catch(() => {});
 $("#restart-chip").onclick = async () => { const busy = await hq.busy(); if (busy && !confirm("A chat is still running, restart anyway?")) return; hq.restart(); };
