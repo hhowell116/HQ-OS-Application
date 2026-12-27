@@ -41,6 +41,7 @@
       "main.js",
       "preload.js",
       "chat.js",
+      "limits.js",
       "data.js",
       "graph.js",
       "system.js",
