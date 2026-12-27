@@ -6,7 +6,7 @@
   if (!view || !window.NebulaLib) return;
   const { ForceGraph3D, THREE, UnrealBloomPass } = window.NebulaLib;
 
-  const N = { data: null, g: null, objs: new Map(), hidden: new Set(), ghosts: false, sel: null, hover: null, on: false, scanAt: 0, rotTimer: 0, nb: new Map(), loading: false, mode: null, tw: null, dust: null, dustA: 0, raf: 0, gather: 0 };
+  const N = { data: null, g: null, objs: new Map(), ghosts: false, sel: null, hover: null, on: false, scanAt: 0, rotTimer: 0, nb: new Map(), loading: false, mode: null, tw: null, dust: null, dustA: 0, raf: 0, gather: 0 };
   const saveMode = (m) => { try { localStorage.setItem("nbMode", m); } catch (e) {} try { hq.set({ nebulaMode: m }); } catch (e) {} };
   const SHAPE_IDS = ["brain", "hole", "galaxy", "planet", "torus"], SHAPE_NAMES = { brain: "brain", hole: "black hole", galaxy: "galaxy", planet: "planet", torus: "torus", graph: "graph" };
   const okMode = (m) => (m === "graph" || SHAPE_IDS.includes(m) ? m : "brain");
@@ -53,10 +53,9 @@
 
   function build() {
     const d = N.data; if (!d || !N.g) return;
-    const vis = (n) => !N.hidden.has(n.project) || n.kind === "core";
     const old = new Map(); (N.g.graphData().nodes || []).forEach((n) => old.set(n.id, n));
     const notesBy = {}; d.nodes.forEach((n) => { if (n.kind === "note") notesBy[n.project] = (notesBy[n.project] || 0) + 1; });
-    const nodes = d.nodes.filter((n) => vis(n) && (N.ghosts || n.kind !== "ghost")).map((n) => {
+    const nodes = d.nodes.filter((n) => N.ghosts || n.kind !== "ghost").map((n) => {
       const o = old.get(n.id); const c = Object.assign({}, n, { notes: notesBy[n.project] || 0 });
       if (o) { c.x = o.x; c.y = o.y; c.z = o.z; } return c;
     });
@@ -197,16 +196,6 @@
     if (!nb.length) h("div", "nb-p", "no links");
   }
 
-  function chips() {
-    const box = $("#nb-chips"); box.textContent = "";
-    for (const p of N.data.projects) {
-      const b = document.createElement("button"); b.className = "nb-chip" + (N.hidden.has(p.id) ? " off" : ""); b.textContent = p.name;
-      b.style.setProperty("--c", "#" + new THREE.Color().setHSL(hue(p.id) / 360, 0.85, 0.6).getHexString());
-      b.onclick = () => { N.hidden.has(p.id) ? N.hidden.delete(p.id) : N.hidden.add(p.id); b.classList.toggle("off"); build(); };
-      box.append(b);
-    }
-  }
-
   function stars() {
     const n = 1800, pos = new Float32Array(n * 3), colr = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
@@ -254,7 +243,7 @@
     try {
       let d; try { d = await scanOnce(force, 12000); } catch (e) { cnt.textContent = "scanning (retrying)…"; d = await scanOnce(true, 20000); }
       N.data = d; N.scanAt = Date.now();
-      if (d.err) throw new Error(d.err); chips(); build();
+      if (d.err) throw new Error(d.err); build();
     } catch (e) { cnt.textContent = "scan failed: " + e.message + " (click to retry)"; cnt.classList.add("err"); cnt.style.cursor = "pointer"; cnt.onclick = () => scan(true); }
     N.loading = false; $("#nb-refresh").classList.remove("spin");
   }
@@ -269,7 +258,7 @@
 
   // search
   const inp = $("#nb-search"), res = $("#nb-results");
-  function find(q) { q = q.trim().toLowerCase(); if (!q || !N.data) return []; return N.data.nodes.filter((n) => n.name.toLowerCase().includes(q) && (N.ghosts || n.kind !== "ghost") && !N.hidden.has(n.project)).sort((a, b) => (a.name.toLowerCase().startsWith(q) ? 0 : 1) - (b.name.toLowerCase().startsWith(q) ? 0 : 1) || b.deg - a.deg).slice(0, 8); }
+  function find(q) { q = q.trim().toLowerCase(); if (!q || !N.data) return []; return N.data.nodes.filter((n) => n.name.toLowerCase().includes(q) && (N.ghosts || n.kind !== "ghost")).sort((a, b) => (a.name.toLowerCase().startsWith(q) ? 0 : 1) - (b.name.toLowerCase().startsWith(q) ? 0 : 1) || b.deg - a.deg).slice(0, 8); }
   inp.oninput = () => { const r = find(inp.value); res.textContent = ""; res.classList.toggle("hidden", !r.length); r.forEach((n) => { const d = document.createElement("div"); d.className = "nb-item"; d.textContent = n.name + "  ·  " + n.project; d.style.setProperty("--c", "#" + col(n).getHexString()); d.onmousedown = () => { select(n.id); res.classList.add("hidden"); inp.value = ""; }; res.append(d); }); };
   inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") { const r = find(inp.value); if (r[0]) { select(r[0].id); inp.value = ""; res.classList.add("hidden"); } } else if (e.key === "Escape") { inp.value = ""; res.classList.add("hidden"); inp.blur(); } };
   inp.onblur = () => setTimeout(() => res.classList.add("hidden"), 150);
