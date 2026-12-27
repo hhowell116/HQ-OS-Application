@@ -38,22 +38,23 @@ const projById = (id) => cache.projects.find((p) => p.id === id);
 function refreshProjects() { cache.projects = D.listProjects(Object.assign({}, settings, { discoverAll: settings.discoverAll !== undefined ? !!settings.discoverAll : INS.packaged() })); return cache.projects; }
 const slugOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project";
 const hasTeam = (p) => { try { return fs.readdirSync(path.join(p.folder, ".claude", "agents")).some((n) => /\.md$/i.test(n)); } catch (e) { return false; } };
-// Scaffold Notes/, To-Do, Claude/Index.md and the starter team (team-builder + cartographer). NEVER overwrites: every file is written only if missing.
+// Scaffold Notes/, To-Do, Claude/Index.md and the starter team (team-builder, cartographer, helper, reviewer). NEVER overwrites: every file is written only if missing.
 function scaffoldProject(folder, name) {
   const made = [], slug = slugOf(name);
   const put = (f, text) => { try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text, { flag: "wx" }); made.push(path.relative(folder, f)); } catch (e) { if (e.code !== "EEXIST") throw e; } };
   const notes = path.join(folder, "Notes");
   let hasTodo = false; try { hasTodo = fs.readdirSync(notes).some((n) => /\.md$/i.test(n) && /to-?do|board/i.test(n)); } catch (e) {}
   if (!hasTodo) put(path.join(notes, name + " To-Do.md"), "# " + name + " To-Do\n\n## Now\n\n## Next\n\n## Waiting on Hayden\n\n## Done\n");
-  put(path.join(notes, "Claude", "Index.md"), "# " + name + ": Claude's Notes\n\nKnowledge base for the " + name + " team. Read this first; add a line per note.\n\nTeam: " + slug + "-team-builder, " + slug + "-cartographer (cartographer maps the project into these notes on its first run; ask it to \"build the " + name + " team\" to create the specialists)\n");
-  for (const t of ["team-builder", "cartographer"]) {
+  put(path.join(notes, "Claude", "Index.md"), "# " + name + ": Claude's Notes\n\nKnowledge base for the " + name + " team. Read this first; add a line per note.\n\nTeam: " + slug + "-team-builder, " + slug + "-cartographer, " + slug + "-helper, " + slug + "-reviewer (cartographer maps the project into these notes on its first run; ask it to \"build the " + name + " team\" to create the specialists)\n");
+  for (const t of ["team-builder", "cartographer", "helper", "reviewer"]) {
     let tpl; try { tpl = fs.readFileSync(path.join(__dirname, "templates", t + ".md"), "utf8"); } catch (e) { continue; }
     put(path.join(folder, ".claude", "agents", slug + "-" + t + ".md"), tpl.split("{{PROJECT}}").join(name).split("{{SLUG}}").join(slug).split("{{FOLDER}}").join(folder));
   }
   return made;
 }
 const teamPrompt = (name) => { const slug = slugOf(name); return "Build the " + name + " team. First run the " + slug + "-cartographer agent once to map this whole project into Notes/Claude/ (Architecture Overview, one note per part, How To Run). Then run the " + slug + "-team-builder agent to create 2 to 4 specialists in .claude/agents/ and update the Team: line in Notes/Claude/Index.md. Never overwrite existing files."; };
-const waitIdle = (id, max) => new Promise((res) => { const t0 = Date.now(), iv = setInterval(() => { const c = chats.convs.get(id); if (!c || (!c.busy && !(c.queue && c.queue.length)) || Date.now() - t0 > max) { clearInterval(iv); res(); } }, 3000); });
+// Two quiet checks in a row: there is a short gap between a background agent finishing and the turn that reports it.
+const waitIdle = (id, max) => new Promise((res) => { let quiet = 0; const t0 = Date.now(), iv = setInterval(() => { const c = chats.convs.get(id); quiet = c && (c.busy || c.bg || (c.queue && c.queue.length)) ? 0 : quiet + 1; if (!c || quiet > 1 || Date.now() - t0 > max) { clearInterval(iv); res(); } }, 3000); });
 
 async function projectSummary(p) {
   const [todo, git, review] = await Promise.all([D.readTodo(p, settings.person), D.fetchCommits(p.repo), D.reviewCount(p)]);
@@ -257,7 +258,7 @@ app.whenReady().then(() => {
   });
   ipcMain.handle("review-list", async (_, id) => { const p = projById(id); if (!p) return []; return (await D.reviewList(p)).map((i) => ({ key: i.key, title: i.title, status: i.status, created: i.created, note: i.note, video: i.video, media: i.files.map((f) => "hqreview://f/" + encodeURIComponent(f)) })); });
   ipcMain.handle("review-set", async (_, { id, key, status, comment }) => { const p = projById(id); if (!p) throw new Error("Unknown project"); await D.reviewSet(p, String(key), String(status), comment); return true; });
-  ipcMain.handle("busy", () => !!(chats && chats.active().length));
+  ipcMain.handle("busy", () => !!(chats && [...chats.convs.values()].some((c) => c.busy || c.bg)));
   // Kokoro TTS runs in a utility process so the UI never stalls; clips stream back as "tts" events.
   let ttsProc = null, ttsId = 0;
   const ttsLog = (line) => { try { fs.appendFileSync(path.join(USER, "tts.log"), new Date().toISOString() + " " + String(line).slice(0, 600) + "\n"); } catch (e) {} };

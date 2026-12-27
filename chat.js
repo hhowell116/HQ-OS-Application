@@ -24,13 +24,13 @@ class Chats {
     for (const f of fs.readdirSync(dir)) if (f.endsWith(".json")) {
       try { const c = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); if (c && c.id) { Object.assign(c, { proc: null, busy: false, cur: null }); this.convs.set(c.id, c); } } catch (e) {}
     }
-    this.idle = setInterval(() => { for (const c of this.convs.values()) if (c.proc && !c.busy && Date.now() - (c.lastUse || 0) > 30 * 60000) this.kill(c, "idle"); }, 60000);
+    this.idle = setInterval(() => { for (const c of this.convs.values()) if (c.proc && !c.busy && Date.now() - (c.lastUse || 0) > (c.bg ? 240 : 30) * 60000) this.kill(c, "idle"); }, 60000);
   }
   exe() { return require("./installer").claudeExe(this.getSettings()); }
   log(m) { try { fs.appendFileSync(this.logFile, new Date().toISOString() + " " + redact(String(m)).slice(0, 1500) + "\n"); } catch (e) {} }
   view(c) { const o = {}; for (const k of ["id", "title", "model", "proj", "projName", "created", "updated", "busy", "msgs", "ctx", "lastAt", "sessionId"]) o[k] = c[k]; o.queue = (c.queue || []).map((q) => ({ text: q.text, imgs: (q.files || []).map((f) => f.path) })); o.handingOff = !!c.handingOff; return o; }
   _under(c, folder) { const a = String(c.cwd || "").toLowerCase(), b = String(folder).toLowerCase(); return !!a && (a === b || a.startsWith(b + path.sep)); }
-  busyIn(folder) { return [...this.convs.values()].filter((c) => c.busy && this._under(c, folder)); }
+  busyIn(folder) { return [...this.convs.values()].filter((c) => (c.busy || c.bg) && this._under(c, folder)); }
   // Project rename (before fs.rename): an idle chat's claude.exe keeps the project as its cwd, which locks the folder on Windows. Stop them and wait for exit.
   stopIdleIn(folder) {
     const ps = [];
@@ -94,12 +94,12 @@ class Chats {
     p.stdout.on("data", (d) => { c.buf += d.toString("utf8"); let i; while ((i = c.buf.indexOf("\n")) >= 0) { const line = c.buf.slice(0, i).trim(); c.buf = c.buf.slice(i + 1); if (line) this.onLine(c, line); } });
     p.stderr.on("data", (d) => { c.err = (c.err + d.toString("utf8")).slice(-4000); });
     p.on("error", (e) => { this.log("proc error " + e.message); if (c.proc === p) { c.proc = null; this.finish(c, "Could not start Claude Code: " + e.message); } });
-    p.on("exit", (code) => { this.log("exit " + code + " (conv " + c.id + ") " + c.err.slice(-300)); if (c.proc === p) { c.proc = null; if (c.busy) this.finish(c, c.stopping ? "" : "Claude Code stopped unexpectedly (code " + code + "). " + redact(c.err.trim().split("\n").slice(-2).join(" ")).slice(0, 300)); } });
+    p.on("exit", (code) => { this.log("exit " + code + " (conv " + c.id + ") " + c.err.slice(-300)); if (c.proc === p) { c.proc = null; c.bg = 0; if (c.busy) this.finish(c, c.stopping ? "" : "Claude Code stopped unexpectedly (code " + code + "). " + redact(c.err.trim().split("\n").slice(-2).join(" ")).slice(0, 300)); } });
     p.stdin.on("error", () => {});
     return p;
   }
   kill(c, why) {
-    const p = c.proc; if (!p) return; c.proc = null; this.log("kill " + why + " pid " + p.pid);
+    const p = c.proc; if (!p) return; c.proc = null; c.bg = 0; this.log("kill " + why + " pid " + p.pid);
     try { p.stdin.end(); } catch (e) {}
     execFile("taskkill", ["/PID", String(p.pid), "/T", "/F"], { windowsHide: true }, () => {});
   }
@@ -159,7 +159,8 @@ class Chats {
   onLine(c, line) {
     let j; try { j = JSON.parse(line); } catch (e) { return; }
     const t = j.type; c.lastUse = Date.now();
-    if (t === "system") { if (j.subtype === "init" && j.session_id) { c.sessionId = j.session_id; this.save(c); } return; }
+    // c.bg = background agents/commands still running after the turn ended. The event carries the full list each time.
+    if (t === "system") { if (j.subtype === "background_tasks_changed" && Array.isArray(j.tasks)) c.bg = j.tasks.length; if (j.subtype === "init" && j.session_id) { c.sessionId = j.session_id; this.save(c); } return; }
     if (j.parent_tool_use_id) return;
     // Turns Claude starts on its own (background task notifications, resume replays) arrive with no c.cur: open an assistant turn for them instead of dropping the text.
     const evType = t === "stream_event" ? (j.event || {}).type : "";

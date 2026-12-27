@@ -92,7 +92,7 @@ function renderProjects() {
     if (p.review) m.append(el("span", "", p.review + " review"));
     const wn = (live.byProj.get(p.id) || []).length;
     if (wn) { m.append(el("span", "busy", "● " + wn + " working")); d.classList.add("plive"); }
-    if (p.hasTeam === false) { const tb = el("button", "buildteam", "⚒ Build team"); tb.title = "Create this project's agent team (Notes/, cartographer, team-builder) and map it"; tb.onclick = (e) => { e.stopPropagation(); buildTeam(p, tb); }; m.append(tb); }
+    if (p.hasTeam === false) { const tb = el("button", "buildteam", "⚒ Build team"); tb.title = "Create this project's agent team (Notes/, cartographer, team-builder, helper, reviewer) and map it"; tb.onclick = (e) => { e.stopPropagation(); buildTeam(p, tb); }; m.append(tb); }
     d.append(m);
     const sv = document.createElementNS("http://www.w3.org/2000/svg", "svg"); sv.setAttribute("viewBox", "0 0 140 14"); sv.setAttribute("preserveAspectRatio", "none"); d.append(sv); spark(sv, p.git);
     d.onclick = () => selectProject(p.id);
@@ -125,7 +125,7 @@ function teamOffer() {
   const miss = S.projects.filter((p) => p.hasTeam === false && !S.archived.has(p.id));
   const old = $("#team-offer"); if (!miss.length || S.teamOfferDone) { if (old) old.remove(); return; } if (old) return;
   const b = el("div", "team-offer"); b.id = "team-offer";
-  b.append(el("div", "to-t", "Build teams for " + miss.length + " project" + (miss.length > 1 ? "s" : "") + "?"), el("div", "to-s", miss.slice(0, 6).map((p) => p.name).join(", ") + (miss.length > 6 ? ", …" : "") + ". Creates Notes, a cartographer and a team-builder agent in each (existing files are never overwritten), then maps them one at a time."));
+  b.append(el("div", "to-t", "Build teams for " + miss.length + " project" + (miss.length > 1 ? "s" : "") + "?"), el("div", "to-s", miss.slice(0, 6).map((p) => p.name).join(", ") + (miss.length > 6 ? ", …" : "") + ". Creates Notes and a base crew of 4 agents in each (existing files are never overwritten), then maps them one at a time."));
   const row = el("div", "to-r"), go = el("button", "", "Build teams"), no = el("button", "ghost", "Not now");
   const done = () => { S.teamOfferDone = true; hq.set({ teamOfferDone: true }); b.remove(); };
   go.onclick = async () => { go.disabled = true; go.textContent = "Starting…"; try { const r = await hq.teamBuildAll(); done(); await loadProjects(); toast("Building " + r.n + " team" + (r.n === 1 ? "" : "s") + ", one at a time"); } catch (e) { go.disabled = false; go.textContent = "Build teams"; toast(e.message, true); } };

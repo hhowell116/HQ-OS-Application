@@ -28,7 +28,7 @@ module.exports = (ctx) => {
       const plist = await js("hq.projects()");
       ok("plainFoldersDiscovered", plain.length >= 2 && plain.every((n) => plist.some((p) => p.name === n && p.hasTeam === false)), { plain, listed: plist.map((p) => p.name) });
       const builds = [];
-      for (const n of plain) { const p = plist.find((x) => x.name === n); const r = p && await js("hq.teamBuild(" + JSON.stringify(p.id) + ")"); const f = path.join(ctx.settings.projectsRoot, n); const sl = n.toLowerCase().replace(/[^a-z0-9]+/g, "-"); builds.push({ n, ok: !!(r && r.ok && fs.existsSync(path.join(f, "Notes", n + " To-Do.md")) && fs.existsSync(path.join(f, "Notes", "Claude", "Index.md")) && fs.existsSync(path.join(f, ".claude", "agents", sl + "-team-builder.md")) && fs.existsSync(path.join(f, ".claude", "agents", sl + "-cartographer.md"))) }); }
+      for (const n of plain) { const p = plist.find((x) => x.name === n); const r = p && await js("hq.teamBuild(" + JSON.stringify(p.id) + ")"); const f = path.join(ctx.settings.projectsRoot, n); const sl = n.toLowerCase().replace(/[^a-z0-9]+/g, "-"); builds.push({ n, ok: !!(r && r.ok && fs.existsSync(path.join(f, "Notes", n + " To-Do.md")) && fs.existsSync(path.join(f, "Notes", "Claude", "Index.md")) && ["team-builder", "cartographer", "helper", "reviewer"].every((a) => fs.existsSync(path.join(f, ".claude", "agents", sl + "-" + a + ".md")))) }); }
       ok("buildTeamScaffolds", builds.length >= 2 && builds.every((b) => b.ok), { builds });
       ok("teamsListedAfter", (await js("hq.projects()")).filter((p) => plain.includes(p.name)).every((p) => p.hasTeam === true));
       ok("modelsBundled", ctx.WHISPER.offline && ctx.KOKORO.offline, { whisper: ctx.WHISPER.dir, kokoro: ctx.KOKORO.dir });
