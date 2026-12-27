@@ -525,6 +525,7 @@ function renderMusic(m) {
   HQTheme.setMusic(m && m.cover);
   if (!m) return;
   $("#m-cover").src = m.cover || "icon.png"; $("#m-title").textContent = m.title; $("#m-artist").textContent = m.artist || ""; $("#m-app").textContent = (m.playing ? "▶ " : "❚❚ ") + m.app;
+  for (const k of ["prev", "next"]) document.querySelector(`.music button[data-m="${k}"]`).disabled = m[k] === false;
   $("#m-play").textContent = m.playing ? "⏸" : "▶"; box.classList.toggle("playing", !!m.playing); box.title = (m.playing ? "Playing in " : "Paused in ") + m.app;
 }
 document.querySelectorAll(".music .mc button").forEach((b) => (b.onclick = () => hq.musicCtl(b.dataset.m)));

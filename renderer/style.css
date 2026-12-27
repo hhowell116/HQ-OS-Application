@@ -309,8 +309,8 @@ button.ghost.busy { color: var(--acc); animation: pulse 1s infinite; }
 .proj.archived:hover, .proj.archived.on { opacity: 1; }
 .proj.archived .an { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .proj.archived .restore { font-size: 10px; padding: 1px 6px; }
-/* now playing: a slim bar centred above the orb */
-.core-wrap:not(.small) .music { left: 50%; top: 6px; transform: translateX(-50%); max-width: min(520px, 60%); padding: 5px 8px 5px 5px; gap: 10px; border-radius: 22px; border-color: rgba(var(--sec-rgb),.25); background: rgba(var(--panel-rgb),.55); }
+/* now playing: a slim bar right above the audio wave */
+.core-wrap:not(.small) .music { left: 50%; top: auto; bottom: 6px; transform: translateX(-50%); max-width: min(520px, 60%); padding: 5px 8px 5px 5px; gap: 10px; border-radius: 22px; border-color: rgba(var(--sec-rgb),.25); background: rgba(var(--panel-rgb),.55); }
 .music .mi { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1; }
 .music .mapp { display: none; }
 .music .mt { flex: 0 1 auto; } .music .ma { flex: 0 1 auto; } .music .ma:not(:empty)::before { content: "· "; color: var(--tx3); }
@@ -513,3 +513,8 @@ body.booting .layout, body.booting #console, body.booting .viz, body.booting .mu
 /* reorder and delete projects */
 .projmenu button { width: 100%; text-align: left; } .projmenu button.danger { letter-spacing: normal; color: var(--bad, #ff6b6b); }
 .proj.dragging { opacity: .4; } .proj.drop-a { box-shadow: 0 -3px 0 0 var(--acc); } .proj.drop-b { box-shadow: 0 3px 0 0 var(--acc); }
+
+/* song bar above the wave; the greeting moves up to make room */
+.core-wrap.viz-on:not(.small) .music { bottom: 72px; }
+.core-wrap.has-music:not(.small) .core-label { bottom: 52px; } .core-wrap.has-music.viz-on:not(.small) .core-label { bottom: 118px; }
+.music .mc button { font-size: 16px; padding: 2px 8px; } .music .mc button:disabled { opacity: .3; cursor: default; }

@@ -1,6 +1,6 @@
-// System vitals (CPU, RAM, Claude processes) and Windows "now playing" (via the plugin's nowplaying.ps1 / nowcontrol.ps1).
+// System vitals (CPU, RAM, Claude processes) and Windows "now playing" (scripts/nowplaying.ps1).
 const os = require("os"), fs = require("fs"), path = require("path");
-const { spawn, execFile } = require("child_process");
+const { execFile } = require("child_process"), { runScript } = require("./ps-script.js");
 
 // ---------- vitals ----------
 let prevCpu = null;
@@ -24,35 +24,23 @@ function vitals() {
 }
 
 // ---------- now playing ----------
-const SCRIPTS = path.join(__dirname, "..");
 class NowPlaying {
-  constructor(onData) { this.onData = onData; this.proc = null; this.failAt = 0; this.lastKey = ""; this.coverUrl = ""; }
+  constructor(onData, args = []) { this.onData = onData; this.args = args; this.proc = null; this.failAt = 0; }
   start() {
-    const script = path.join(SCRIPTS, "nowplaying.ps1");
-    if (this.proc || Date.now() - this.failAt < 60000 || !fs.existsSync(script)) return;
-    const p = this.proc = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
-    let buf = "";
-    p.stdout.on("data", (d) => { buf += d.toString("utf8"); let i; while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l.startsWith("{")) { try { this.handle(JSON.parse(l)); } catch (e) {} } } });
-    const dead = () => { if (this.proc === p) { this.proc = null; this.failAt = Date.now(); } };
+    if (this.proc || process.platform !== "win32" || Date.now() - this.failAt < 60000) return;
+    const p = this.proc = runScript("nowplaying.ps1", this.args); let buf = ""; p.stdout.setEncoding("utf8"); p.stdin.on("error", () => {});
+    p.stdout.on("data", (d) => { buf += d; let i; while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l.startsWith("{") && this.proc === p) { try { this.handle(JSON.parse(l)); } catch (e) {} } } });
+    const dead = () => { if (this.proc === p) { this.proc = null; this.failAt = Date.now(); this.onData(null); } };
     p.on("exit", dead); p.on("error", dead);
   }
-  stop() { const p = this.proc; this.proc = null; if (p) execFile("taskkill", ["/PID", String(p.pid), "/T", "/F"], { windowsHide: true }, () => {}); }
+  // Closing its input ends the script.
+  stop() { const p = this.proc; this.proc = null; if (p) try { p.stdin.end(); } catch (e) {} }
   handle(d) {
-    const ss = (d && d.sessions) || [];
-    const pl = ss.filter((x) => x.status === "Playing" && x.title);
-    const s = pl.find((x) => x.app === d.current) || pl[0] || ss.find((x) => x.title && x.app === d.current) || null;
-    if (!s) { if (this.lastKey) { this.lastKey = ""; this.onData(null); } return; }
-    const key = s.app + "|" + s.title + "|" + s.artist + "|" + s.status + "|" + (s.cover || "");
-    if (key === this.lastKey) return; this.lastKey = key;
-    let cover = "";
-    if (s.cover) { try { const b = fs.readFileSync(s.cover); if (b.length < 3e6) { const mime = b[0] === 0x89 ? "image/png" : "image/jpeg"; cover = "data:" + mime + ";base64," + b.toString("base64"); } } catch (e) {} }
-    this.onData({ title: s.title, artist: s.artist, playing: s.status === "Playing", app: appName(s.app), cover });
+    if (d.none || !d.title) return this.onData(null);
+    const cover = d.cover ? "data:image/" + (d.cover.startsWith("iVBOR") ? "png" : "jpeg") + ";base64," + d.cover : "";
+    this.onData({ title: d.title, artist: d.artist || "", playing: !!d.playing, app: appName(d.app), next: d.next !== false, prev: d.prev !== false, cover });
   }
-  control(cmd) {
-    if (!["next", "prev", "toggle"].includes(cmd)) return;
-    const f = path.join(SCRIPTS, "nowcontrol.ps1"); if (!fs.existsSync(f)) return;
-    execFile("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", f, cmd], { windowsHide: true }, () => { this.lastKey = ""; });
-  }
+  control(cmd) { if (!["next", "prev", "toggle"].includes(cmd)) return; this.start(); if (this.proc) this.proc.stdin.write(cmd + "\n"); }
 }
 function appName(id) { const a = String(id || "").split("!").pop().replace(/\.exe$/i, ""); return /spotify/i.test(a) ? "Spotify" : /msedge/i.test(a) ? "Edge" : /chrome/i.test(a) ? "Chrome" : /brave/i.test(a) ? "Browser" : /firefox/i.test(a) ? "Firefox" : /zune|music/i.test(a) ? "Media Player" : a.charAt(0).toUpperCase() + a.slice(1); }
 

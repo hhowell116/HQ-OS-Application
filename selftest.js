@@ -19,6 +19,8 @@ module.exports = (ctx) => {
       await new Promise((r) => setTimeout(r, 1500));
       ok("signinCardMatchesLogin", (await js("!!document.getElementById('signin')")) === !auth.loggedIn, { loggedIn: auth.loggedIn });
       ok("homeRendered", await js("document.body.classList.contains('in-nebula') && !!document.querySelector('canvas') && typeof HQNebula==='object'"), { body: await js("document.body.className") });
+      const PS = require("./ps-script.js"); ok("scriptsReadable", ["limits.ps1", "nowplaying.ps1"].every((n) => fs.existsSync(PS.file(n))), { at: PS.file("") });
+      const L = new (require("./limits.js").Limits)(); L.start(); ok("limitsStart", await new Promise((r) => { if (!L.proc) return r(false); L.proc.stdout.once("data", (d) => r(/ready/.test(d))); setTimeout(() => r(false), 20000); })); L.stop();
       ok("projectsRoot", fs.existsSync(ctx.settings.projectsRoot), { root: ctx.settings.projectsRoot });
       const pr = await js("hq.projectCreate('Selftest Project')");
       const folder = path.join(ctx.settings.projectsRoot, "Selftest Project");
