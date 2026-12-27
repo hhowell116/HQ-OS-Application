@@ -50,13 +50,9 @@ jobs:
         run: npm ci --no-fund --no-audit
 
       # A fresh runner can hit "system error 13" when onnxruntime opens a model file that was only just written
-      # (the download stream or Defender still holds it). The second pass loads it from the cache.
+      # (the download stream or Defender still holds it). ci-retry tries again and shows the error publicly.
       - name: Speech models (Whisper + Kokoro, from Hugging Face)
-        shell: pwsh
-        run: |
-          npm run models
-          if ($LASTEXITCODE -ne 0) { Start-Sleep 10; npm run models }
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+        run: node tools/ci-retry.js "Speech models" "npm run models"
 
       # Shipped dependencies must have no high/critical advisories (dev-only build tools are not in the installer).
       - name: Security audit (shipped dependencies)
@@ -64,24 +60,10 @@ jobs:
 
       # Real speech synthesis through kokoro-js -> transformers -> sharp/onnxruntime, so a dependency bump that breaks voice fails the build.
       - name: Voice smoke test
-        shell: pwsh
-        run: |
-          node tools/tts-test.js "$env:RUNNER_TEMP\tts.wav"
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+        run: node tools/ci-retry.js "Voice smoke test" "node tools/tts-test.js tts.wav"
 
-      # Retries once, and puts the end of the log in a warning so a failure can be read without signing in to GitHub.
       - name: Build installer
-        shell: pwsh
-        run: |
-          foreach ($try in 1, 2) {
-            npm run dist -- --publish never 2>&1 | Tee-Object -Variable log | Out-Host
-            $code = $LASTEXITCODE
-            if ($code -eq 0) { exit 0 }
-            $tail = ($log | Select-Object -Last 25 | ForEach-Object { "$_" -replace '%', '%25' }) -join '%0A'
-            Write-Host "::warning title=Build installer, try $try failed ($code)::$tail"
-            if ($try -eq 1) { Start-Sleep 15 }
-          }
-          exit 1
+        run: node tools/ci-retry.js "Build installer" "npm run dist -- --publish never"
 
       # Opens the packaged app on an empty profile (selftest.js): window, project creation, bundled Claude, offline voice models.
       - name: Packaged app self-test
