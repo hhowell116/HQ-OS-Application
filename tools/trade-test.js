@@ -260,6 +260,50 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
     fs.rmSync(trade("data", "long", "mirror.json")); ok(await has(cong, "No Congress data yet", 10000), "congress: no data file yet");
     await ev(`HQTrade.setTab("stocks"); HQTrade.setFloor("short")`);
 
+    // ---------- Strength page ----------
+    const str = "#tr-str", sfile = trade("data", "long", "strength.json");
+    const put = (o, first) => F.write(sfile, JSON.stringify(F.strength(o, first)));
+    const strTab = () => ev(`document.querySelector("#tr-tabs [data-v=strength]").hidden`);
+    await ev(`HQTrade.setFloor("long")`); await sleep(400);
+    ok(await strTab(), "strength: no tab while the engine has no strength.json");
+    put(); ok(await until(`!document.querySelector("#tr-tabs [data-v=strength]").hidden`, 10000), "strength: the tab appears with the file");
+    await ev(`HQTrade.setFloor("short")`); await sleep(400); ok(await strTab(), "strength: never on the Short floor");
+    await ev(`HQTrade.setFloor("long")`); await click('#tr-tabs [data-v="strength"]');
+    ok(await has(str, "came close to passing but did not, so it is not proven") && (await has(str, "owns up to 10")) && (await has(str, "Checked ")) && (await has(str, "Next check after the close on")), "strength: what it is, that it is not proven, checked and next check");
+    ok((await text(str + " .tr-cvalue")) === "Worth $10,326, started with $10,000 \u00b7 +$294 against the S&P 500" && (await has(str + " .tr-ckey", "This test $10,326")) && (await has(str + " .tr-ckey", "S&P 500 $10,032")), "strength: headline numbers match the chart legend");
+    ok((await ev(`document.querySelectorAll("#tr-str .tr-cline path").length === 2 && document.querySelectorAll("#tr-str .tr-crow.hold").length === 10`)) && (await has(str, "Includes $3.42 of dividends")) && (await has(str, "At the next open: 1 sale, up to 1 buy.")), "strength: line chart, ten holdings, dividends shown apart, what is next");
+    const rankRows = () => ev(`document.querySelectorAll("#tr-str .tr-crow.rank").length`);
+    ok((await rankRows()) === 10 && (await has(str, "Show all 30")) && (await has(str, "+55.5% in 12 months")) && (await has(str, "Buys at next open")) && (await has(str, "No room")), "strength: the first ten of the ranking with status in words");
+    await ev(`document.querySelector('[data-k="more-ranks"]').focus()`); await click('[data-k="more-ranks"]');
+    ok((await rankRows()) === 30 && (await ev(`document.activeElement.dataset.k`)) === "more-ranks" && (await has(str, "Below the top 10")), "strength: Show all 30, focus stays on the button");
+    await ev(`document.querySelector('[data-k="r-NVDA"]').focus()`); await click('[data-k="r-NVDA"]');
+    ok((await has("#tr-sb h3", "NVDA")) && (await has("#tr-sb", "We own it. It stays while in the top 30.")) && (await has("#tr-sb", "Gain or loss")) && (await until(`document.querySelector("#tr-side .tr-sidechart path.price") !== null`)), "strength: why and the price chart in the side panel");
+    await key("Escape"); ok((await ev(`document.activeElement.dataset.k`)) === "r-NVDA", "strength: Esc returns to the row");
+    await click('[data-k="h-CVX"]'); ok(await has("#tr-sb", "Not in the top 30"), "strength: a holding that fell out says so"); await click("#tr-x");
+    for (const w of [1200, 1600]) {
+      await T.size(w, 800); await ev(`HQTrade.setChat(true)`); await until(`HQDock.owner() === "trade"`); await sleep(400);
+      ok(await ev(`(() => { const t = [...document.querySelectorAll("#tr-tabs button")].filter(b => !b.hidden), v = document.querySelector("#trade-view").getBoundingClientRect(); return t.length === 4 && t.every(b => b.offsetTop === t[0].offsetTop && b.getBoundingClientRect().right <= v.right) && [...document.querySelectorAll("#tr-str .tr-crow")].every(r => r.scrollWidth <= r.clientWidth + 1); })()`), "strength: tabs and rows fit at " + w + " with the chat open");
+      await ev(`HQTrade.setChat(false)`);
+    }
+
+    put(null, true);
+    ok(await has(str, "First check: ") && (await has(str, "First buys at the open on Jan 4")) && !(await has(str, "Worth", 200)) && (await ev(`!document.querySelector("#tr-str .tr-crow, #tr-str .tr-cline")`)), "strength: before the first check, a quiet page with the date and no numbers");
+    put({ source: { ok: false, note: "Alpaca prices could not be read, so nothing was done. It tries again.", asOf: "2026-01-02" }, note: "Alpaca prices could not be read, so nothing was done. It tries again." });
+    ok(await has(str, "It tries again. Last good prices Jan 2.") && (await text(str)).split("It tries again").length === 2, "strength: a failed source, said once with its last good day");
+    put({ updatedAt: "2026-01-02T20:00:00.000Z" }); ok(await has(str, "engine may not be running"), "strength: an old file says so");
+    put({ nextCheck: "2026-01-30" }); ok(await has(str, "The check for Jan 30 has not run yet.") && !(await has(str, "Next check after", 200)), "strength: an overdue check is not called next");
+    put({ late: true }); ok(await has(str, "The last check ran late"), "strength: a late check is said");
+    const odd = F.strength(); odd.ranks[0].name = evil; odd.ranks[1].status = "hack"; odd.ranks.push(null, { ticker: "../x" }); odd.holdings[0].pnl = "9"; odd.equityLine = [{ d: "x" }]; odd.actions = [{ ticker: "GE", action: "hack" }, 7]; odd.note = "x".repeat(5000);
+    F.write(sfile, JSON.stringify(odd));
+    ok(await has(str, "onerror") && (await ev(`!window.__pwn && !document.querySelector("#trade-view img") && !document.querySelector("#tr-str .tr-cline")`)), "strength: data stays text");
+    ok(await ev(`hq.tradeRead("long").then(d => { const s = d.strength; return s.ranks.length === 29 && s.holdings[0].pnl === null && s.actions.length === 0 && s.equityLine.length === 0 && s.note.length === 300; })`), "strength: wrong types are dropped and lengths capped");
+    F.write(sfile, "{"); ok(await has(str, "showing the last good copy"), "strength: a corrupt file keeps the last good copy");
+    fs.rmSync(sfile); ok(await until(`document.querySelector("#tr-tabs [data-v=strength]").hidden && HQTrade.debug().tab !== "strength"`, 10000), "strength: no file, no tab");
+    F.write(sfile, JSON.stringify({ v: 99 })); ok(await until(`!document.querySelector("#tr-tabs [data-v=strength]").hidden`, 10000), "strength: a file it can't read still has its tab");
+    await click('#tr-tabs [data-v="strength"]'); ok(await has(str, "can\u2019t be read. Nothing is shown") && !(await has(str, "Worth", 200)), "strength: and says so, with no numbers");
+    fs.rmSync(sfile);
+    await T.size(1600, 900); await ev(`HQTrade.setTab("stocks"); HQTrade.setFloor("short")`);
+
     // ---------- docked chat ----------
     const where = () => ev(`(() => { const c = document.querySelector("#console"), p = c.parentElement; return [p.id || p.className, document.querySelectorAll("#console").length, HQDock.owner(), HQApp().cur].join() })()`);
     const log = (code) => ev(`(() => { const l = document.querySelector("#log"); ${code} })()`);

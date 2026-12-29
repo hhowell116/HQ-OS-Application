@@ -123,7 +123,7 @@ const QUEUE = {
   long: () => [item("long", "GE")],
 };
 const TRADES = [["META", 44.1, "target"], ["XLK", -12.4, "stop"], ["JPM", 6.3, "end of day"], ["AMD", -8.2, "end of day"]].map(([ticker, pnl, reason], i) => ({ ticker, pnl, reason, entry: 100, exit: 100 + pnl / 10, qty: 10, exitTs: new Date(Date.now() - (4 - i) * 86400000).toISOString() }));
-const ago = (d) => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10);
+const ago = (d) => { const x = new Date(Date.now() - d * 86400000); return new Date(x - x.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }; // the local day
 function mirror(over) {
   const names = ["Member One", "Member Two", "Member Three"];
   return Object.assign({ v: 1, updatedAt: new Date().toISOString(), equity: 5062, startEquity: 5000, vsSpy: 31, source: { ok: true, note: "", asOf: new Date().toISOString() },
@@ -138,6 +138,24 @@ function mirror(over) {
     influence: [["GE", "GE Aerospace", 4, 1, "for", 1, 4, 2, "Would buy", true, "4 members reported buying and 1 selling, so it got a point for."], ["MSFT", "Microsoft", 2, 1, "for", 1, 5, 1, "Held", false, "More members reported buying than selling."], ["JPM", "JPMorgan Chase", 0, 3, "against", 1, 3, 3, "Passed", null, "Members mostly reported selling."]]
       .concat(["AAPL", "COST", "V", "MA", "LLY"].map((t) => [t, t + " Incorporated", 1, 1, "none", 0, 3, 2, "Passed", false, "Buys and sales were even, so no point either way."]))
       .map(([ticker, name, buys, sells, effect, points, bull, bear, decision, changed, text]) => ({ ticker, name, buys, sells, effect, points, bull, bear, decision, changed, text })) }, over || {});
+}
+// strength.json as the engine writes it: after a check, or (first = true) before the first one
+const ahead = (d) => ago(-d);
+function strength(over, first) {
+  const names = ["NVDA", "AVGO", "GE", "ORCL", "JPM", "LLY", "COST", "V", "MSFT", "META", "AMZN", "AAPL", "UNH", "MA", "ABBV", "CRM", "ADBE", "BAC", "JNJ", "MRK", "AMD", "NFLX", "XLE", "DIS", "TSLA", "GOOGL", "SMH", "COIN", "CAT", "WMT"];
+  const held = [0, 1, 2, 3, 4, 5, 6, 7, 13], name = (t) => (t === "COIN" ? "Coinbase Global Holdings Incorporated" : t === "GE" ? "GE Aerospace" : t + " Incorporated");
+  const note = "No stop. It is sold at the open after a month-end where it is out of the top 30.";
+  const holdings = held.map((i, k) => ({ ticker: names[i], name: name(names[i]), pnl: k === 3 ? -21.4 : 48 - k * 3, why: `Ranked ${k + 1} for steady strength.`, plan: "Strength test, one buy", bought: ago(25), cost: 1001, qty: 10, entry: 95, last: 99.5, stop: null, target: null, dividends: k === 2 ? 3.42 : 0, note }))
+    .concat({ ticker: "CVX", name: "Chevron", pnl: -48, why: "Ranked 9 for steady strength.", plan: "Strength test, one buy", bought: ago(25), cost: 1001, qty: 9, entry: 105, last: 99.7, stop: null, target: null, dividends: 0, note });
+  const ranks = names.map((ticker, i) => { const status = held.includes(i) ? "held" : i === 8 ? "buying" : i === 9 ? "full" : "next"; return { ticker, name: name(ticker), score: 28 - i * 0.6, return12: +(55.5 - i * 1.3).toFixed(1), rank: i + 1, status, why: status === "held" ? "We own it. It stays while in the top 30." : status === "buying" ? "It is bought at the next open." : "Only the top 10 are bought." }; });
+  const line = Array.from({ length: 19 }, (_, i) => ({ d: ago(18 - i), strength: +(10000 + Math.sin(i / 2) * 60 + i * 18).toFixed(2), spy: +(10000 + Math.sin(i / 4) * 30 + i * 2).toFixed(2) }));
+  line[18] = { d: ago(0), strength: 10326.18, spy: 10031.86 };
+  const acts = [[25, "NVDA", "bought", "Bought $1,001 at the open."], [25, "AVGO", "bought", "Bought $1,001 at the open."], [0, "CVX", "ordered", "Selling at the next open: no longer in the top 30."], [0, "MSFT", "ordered", "Ranked 9. To be bought at the next open if there is room."]]
+    .map(([d, ticker, action, reason]) => ({ ts: new Date(Date.now() - d * 86400000).toISOString(), ticker, name: name(ticker), action, reason }));
+  const base = first
+    ? { asOf: null, equity: 10000, vsSpy: null, since: null, note: "First check is after the close on Dec 31. First buys at the open on Jan 4.", nextCheck: ahead(3), dividends: 0, holdings: [], ranks: [], actions: [], equityLine: [], source: { ok: true, note: "", asOf: null } }
+    : { asOf: ago(0), equity: 10326.18, vsSpy: 294.32, since: ago(25), note: "At the next open: 1 sale, up to 1 buy.", nextCheck: ahead(28), dividends: 3.42, holdings, ranks, actions: acts, equityLine: line, source: { ok: true, note: "", asOf: ago(0) } };
+  return Object.assign({ v: 1, updatedAt: new Date().toISOString(), startEquity: 10000, late: false }, base, over || {});
 }
 const queue = (root, floor, items) => write(path.join(root, "Trade", "data", floor, "queue.json"), JSON.stringify({ v: 1, floor, updatedAt: new Date().toISOString(), items }));
 // what an engine that knows V2 writes on top of data()
@@ -183,4 +201,4 @@ async function boot(prefix, setup) {
   const until = async (code, ms = 8000) => { const t = Date.now(); for (;;) { try { if (await ev(code)) return true; } catch (e) {} if (Date.now() - t > ms) return false; await sleep(150); } };
   return { app, win, wc, root, tmp, errors, sleep, ev, until, size };
 }
-module.exports = { mirror, boot, chat, project, engine, data, v2, queue, item, watch, state, write };
+module.exports = { strength, mirror, boot, chat, project, engine, data, v2, queue, item, watch, state, write };

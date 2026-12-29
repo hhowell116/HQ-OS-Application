@@ -49,12 +49,12 @@
   }
 
   // ---------- the small line chart: this test against the same money in the S&P 500 ----------
-  function line(points) {
+  function line(points, closed) { // closed: say the line ends at a market close
     const W = 600, H = 90, all = points.flatMap((p) => [p.mirror, p.spy]), lo = Math.min(...all), span = Math.max(...all) - lo || 1, last = points[points.length - 1];
     const s = sv("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", class: "tr-cline", role: "img", "aria-label": `${day(points[0].d)} to ${day(last.d)}. This test ${usd(last.mirror)}, the same money in the S&P 500 ${usd(last.spy)}.` });
     for (const [k, cls] of [["spy", "spy"], ["mirror", "own"]]) sv("path", { class: cls, d: points.map((p, i) => (i ? "L" : "M") + ((W * i) / (points.length - 1)).toFixed(1) + " " + (H - 5 - ((H - 10) * (p[k] - lo)) / span).toFixed(1)).join("") }, s);
     const key = (cls, text) => h("span", { className: "tr-key" }, h("i", { className: cls }), text);
-    return h("div", {}, s, h("p", { className: "tr-ckey" }, key("own", `This test ${usd(last.mirror)}`), key("spy", `Same money in the S&P 500 ${usd(last.spy)}`), h("span", { textContent: `${day(points[0].d)} to ${day(last.d)}` })));
+    return h("div", {}, s, h("p", { className: "tr-ckey" }, key("own", `This test ${usd(last.mirror)}`), key("spy", `Same money in the S&P 500 ${usd(last.spy)}`), h("span", { textContent: `${day(points[0].d)} to ${closed ? "the close on " : ""}${day(last.d)}` })));
   }
 
   // ---------- the page ----------
@@ -139,5 +139,5 @@
     return { paint, reset() { memo = ""; } };
   }
 
-  window.HQTradeCongress = { create, content };
+  window.HQTradeCongress = { create, content, line, count, cap };
 })();

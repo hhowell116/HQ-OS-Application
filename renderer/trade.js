@@ -15,7 +15,7 @@
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
   const S = { on: false, floor: "short", mode: "paper", data: { short: null, long: null }, replay: { key: "", ideas: [], i: 0, k: 0 }, hold: null, timer: 0, poll: 0, side: null, table: false, ci: null, plot: null, memo: {}, note: null, busy: false, back: "home", tab: "stocks", tick: 0,
     chat: (() => { try { return localStorage.getItem(CHAT_KEY) === "1"; } catch (e) { return false; } })() };
-  const F = () => S.data[S.floor] || { project: true, engine: false, running: false, state: null, events: [], equity: [], watch: null, queue: null, trades: [], mirror: null, bad: [], loading: true };
+  const F = () => S.data[S.floor] || { project: true, engine: false, running: false, state: null, events: [], equity: [], watch: null, queue: null, trades: [], mirror: null, strength: null, bad: [], loading: true };
   const changed = (k, v) => { const s = JSON.stringify(v); if (S.memo[k] === s) return false; S.memo[k] = s; return true; };
 
   // ---------- what the desks are doing ----------
@@ -113,8 +113,10 @@
       badge(b.lastChild, waiting(f));
     });
   }
-  // Congress is a tab of the long floor only; without watch.json there is no Stocks tab
-  const tabs = () => [F().watch ? "stocks" : "", "account", S.floor === "long" ? "congress" : ""].filter(Boolean);
+  // Congress and Strength are tabs of the long floor only; without watch.json there is no Stocks tab, and without
+  // strength.json no Strength tab
+  const hasStrength = () => !!F().strength || F().bad.includes("strength.json");
+  const tabs = () => [F().watch ? "stocks" : "", "account", S.floor === "long" ? "congress" : "", S.floor === "long" && hasStrength() ? "strength" : ""].filter(Boolean);
   const tabNow = () => (tabs().includes(S.tab) ? S.tab : tabs()[0]);
   function paintHead() {
     const f = F(), st = f.state;
@@ -125,7 +127,7 @@
     view.dataset.tab = tabNow();
     view.querySelectorAll("#tr-tabs button").forEach((b) => { const on = b.dataset.v === tabNow(); b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; b.hidden = !tabs().includes(b.dataset.v); });
     $("#tr-tabs").hidden = tabs().length < 2;
-    const older = $("#tr-older"); older.hidden = !!f.watch || !st || tabNow() === "congress";
+    const older = $("#tr-older"); older.hidden = !!f.watch || !st || tabNow() === "congress" || tabNow() === "strength";
     older.textContent = f.bad.includes("watch.json") ? "The stock list can\u2019t be read." : "The stock list and its charts show up after the engine is updated and has run.";
     paintRoom();
     const stop = $("#tr-stop"); stop.textContent = S.busy ? (allStopped() ? "Resuming\u2026" : "Stopping\u2026") : allStopped() ? "Resume trading" : "Stop trading"; stop.disabled = S.busy;
@@ -247,6 +249,7 @@
   function sideContent() {
     if (S.side.item != null) return queueContent(S.side.item);
     if (S.side.mirrorHold || S.side.mirrorSignal || S.side.mirrorEffect) return window.HQTradeCongress.content(mirrorNow(), S.side);
+    if (S.side.strength) return S.floor === "long" ? window.HQTradeStrength.content(F().strength, S.side.strength) : null;
     if (S.side.desk != null) {
       const d = desksOf()[S.side.desk], rows = [];
       for (const list of recentIdeas(F().events)) { const e = [...list].reverse().find((x) => deskIndex(desksOf(), x.desk, x.step) === S.side.desk); if (e) rows.push([e.ticker + (e.result === "sold" ? " \u00b7 sale" : "") + (when(e.ts) ? " \u00b7 " + when(e.ts) : ""), e.text]); }
@@ -297,12 +300,13 @@
   // ---------- stocks and queue ----------
   const stocks = window.HQTradeStocks.create($("#tr-stocks"), { congress: (t) => openCongress(t) });
   const congress = window.HQTradeCongress.create($("#tr-cong"), { open: (what) => openSide(what) });
+  const strength = window.HQTradeStrength.create($("#tr-str"), { open: (what) => openSide(what) });
   const live = window.HQTradeLive.create($("#tr-queue"), {
     details: (id) => openSide({ item: id }),
     congress: (t) => openCongress(t),
     answer: async (floor, id, answer) => { const res = await hq.tradeAnswer({ floor, id, answer }); await load(floor); return res; },
   });
-  function setTab(t) { S.tab = ["account", "congress"].includes(t) ? t : "stocks"; closeSide(); view.scrollTop = 0; paint(); if (S.tab === "account") requestAnimationFrame(() => paintChart(true)); }
+  function setTab(t) { S.tab = ["account", "congress", "strength"].includes(t) ? t : "stocks"; closeSide(); view.scrollTop = 0; paint(); if (S.tab === "account") requestAnimationFrame(() => paintChart(true)); }
   $("#tr-tabs").onclick = (e) => { const v = e.target.dataset.v; if (v) setTab(v); };
   $("#tr-tabs").onkeydown = (e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); const l = tabs(); setTab(l[(l.indexOf(tabNow()) + (e.key === "ArrowRight" ? 1 : l.length - 1)) % l.length]); $("#tr-tabs [aria-selected=true]").focus(); } };
 
@@ -362,7 +366,7 @@
     syncReplay(); paintHead();
     if (S.mode === "live") { paintLock(); live.paint(S.floor, F()); return paintSide(); }
     paintScene(); paintSide();
-    if (tabNow() === "stocks") stocks.paint(S.floor, F()); else if (tabNow() === "congress") congress.paint(F()); else { paintHolds(); paintMirror(); paintClosed(); paintChart(); }
+    if (tabNow() === "stocks") stocks.paint(S.floor, F()); else if (tabNow() === "congress") congress.paint(F()); else if (tabNow() === "strength") strength.paint(F()); else { paintHolds(); paintMirror(); paintClosed(); paintChart(); }
   }
   const seq = { short: 0, long: 0 };
   async function load(floor) {
@@ -385,7 +389,7 @@
     S.on = on; clearInterval(S.timer); clearInterval(S.poll); clearInterval(S.tick);
     if (!on) { closeSide(); live.leave(); syncChat(); if (room) room.show(false); return; }
     if (!room && window.HQTrade3D) { room = HQTrade3D.create(host, reduce); if (room && window.HQTheme) HQTheme.onAccent(() => { room.theme(); if (S.on) paintChart(true); }); }
-    S.note = null; S.memo = {}; congress.reset(); if (room) room.show(true);
+    S.note = null; S.memo = {}; congress.reset(); strength.reset(); if (room) room.show(true);
     $("#tr-team").hidden = !project();
     paint(); requestAnimationFrame(() => { place(); paintChart(true); syncChat(); }); FLOORS.forEach(load);
     S.timer = setInterval(step, 3200); S.poll = setInterval(() => FLOORS.forEach(load), 15000);

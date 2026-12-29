@@ -56,7 +56,7 @@ body.tr-chat-open .trade-view { right: var(--trc); }
 
 /* stocks: list on the left, one stock on the right; each scrolls by itself */
 .tr-stocks { flex: 1 1 0; min-height: 330px; display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 36px; padding: 8px 40px 14px; }
-.trade-view:not([data-tab="stocks"]) .tr-stocks, .trade-view:not([data-tab="account"]) .tr-low, .trade-view:not([data-tab="congress"]) .tr-cong, .trade-view[data-tab="congress"] :is(.tr-hero, .tr-main) { display: none; }
+.trade-view:not([data-tab="stocks"]) .tr-stocks, .trade-view:not([data-tab="account"]) .tr-low, .trade-view:not([data-tab="congress"]) .tr-cong, .trade-view:not([data-tab="strength"]) .tr-str, .trade-view:is([data-tab="congress"], [data-tab="strength"]) :is(.tr-hero, .tr-main) { display: none; }
 .tr-stocks > .tr-empty { grid-column: 1 / -1; }
 .tr-list { overflow-y: auto; min-height: 0; padding-right: 4px; }
 .tr-stamp { margin: 0 0 2px; font-size: 12px; color: var(--t3); }
@@ -134,8 +134,8 @@ body.tr-chat-open .trade-view { right: var(--trc); }
 .trade-view .tr-tag { font: 600 11px/1 var(--sans); padding: 3px 7px; border-radius: 6px; border: 1px solid var(--sp); color: var(--tx); align-self: center; flex: none; }
 #tr-mirror { flex: none; margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--hair); font-size: 14px; color: var(--tx2); }
 
-/* congress: one column, three questions; details open in the side panel */
-.tr-cong { flex: none; padding: 12px 40px 28px; --sp: #8a7bf0; }
+/* congress and strength: one column; details open in the side panel */
+.tr-cong, .tr-str { flex: none; padding: 12px 40px 28px; --sp: #8a7bf0; }
 .tr-ccol { max-width: 1040px; margin: 0 auto; }
 .tr-ccol p { margin: 0; }
 .tr-cintro { color: var(--tx2); }
@@ -161,7 +161,15 @@ body.tr-chat-open .trade-view { right: var(--trc); }
 .tr-cline { width: 100%; height: 90px; display: block; margin-top: 8px; }
 .tr-cline path { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; } .tr-cline .own { stroke: var(--acc); } .tr-cline .spy { stroke: var(--sp); stroke-dasharray: 6 4; }
 .tr-ccol .tr-ckey { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 4px; font-size: 13px; color: var(--t3); } .tr-ckey .tr-key i.own { background: var(--acc); } .tr-ckey .tr-key i.spy { height: 0; background: none; border-top: 2px dashed var(--sp); }
+/* strength: the holdings and the ranking */
+.tr-ccol .tr-snote { margin-top: 6px; font-size: 14px; color: var(--tx2); }
+.tr-ccol section > .tr-snote { margin: 0 0 8px; }
+.tr-str .tr-qempty { margin-top: 18px; border-top: 1px solid var(--hair); }
+.tr-str .tr-sname { color: var(--tx2); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trade-view .tr-crow.rank { grid-template-columns: 28px minmax(0, 1fr) 160px 140px; }
+.tr-srank { color: var(--t3); text-align: right; font-variant-numeric: tabular-nums; } .tr-sret { font-variant-numeric: tabular-nums; }
 .tr-sidechart { height: 180px; }
+.tr-side .tr-asof { margin: 18px 0 6px; }
 .tr-side details { margin: 10px 0 14px; } .tr-side summary { cursor: pointer; font-size: 13px; color: var(--t3); } .tr-side details p { white-space: pre-line; color: var(--tx); margin: 8px 0 0; }
 
 /* side panel: details on click */
@@ -207,7 +215,7 @@ body.tr-chat-open .tr-side:not(.open) { transition: none; }
 .tr-bar i { display: block; height: 100%; border-radius: 3px; background: var(--acc); }
 .trade-view.tr-live .tr-livepage { display: flex; flex: 1 0 auto; }
 .trade-view.tr-live .tr-lock { display: flex; }
-.trade-view.tr-live :is(.tr-main, .tr-tabs, .tr-older, .tr-stocks, .tr-low, .tr-cong, .tr-hero) { display: none; }
+.trade-view.tr-live :is(.tr-main, .tr-tabs, .tr-older, .tr-stocks, .tr-low, .tr-cong, .tr-str, .tr-hero) { display: none; }
 
 /* the Trade chat: the app's own chat box in a column of its own */
 .tr-chat { position: fixed; top: 44px; right: 0; bottom: 0; width: var(--trc); z-index: 10; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 14px 12px 12px; background: var(--bg); border-left: 1px solid var(--hair); }
@@ -228,7 +236,7 @@ body.tr-chat-open .tr-side:not(.open) { transition: none; }
 .tower-view:not(.inside) #tw-floors, .tower-view.chat-open #tw-floors { display: none; }
 
 .trade-view.tr-narrow .tr-head { padding-left: 20px; padding-right: 20px; gap: 10px; }
-.trade-view.tr-narrow :is(.tr-hero, .tr-stocks, .tr-low, .tr-cong, .tr-livepage) { padding-left: 20px; padding-right: 20px; }
+.trade-view.tr-narrow :is(.tr-hero, .tr-stocks, .tr-low, .tr-cong, .tr-str, .tr-livepage) { padding-left: 20px; padding-right: 20px; }
 .trade-view.tr-narrow :is(.tr-tabs, .tr-older) { margin-left: 20px; margin-right: 20px; }
 .trade-view.tr-narrow .tr-note:empty { flex: 1; }
 .trade-view.tr-narrow .tr-stocks { grid-template-columns: minmax(230px, 300px) minmax(0, 1fr); gap: 18px; }

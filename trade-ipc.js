@@ -2,10 +2,11 @@
 // files for the floor screen and runs the stop / resume / answer / chart commands. No Trade project = everything here
 // stays quiet. There is deliberately no live-trading call of any kind: "answer" only records a yes or no.
 const fs = require("fs"), path = require("path"), cp = require("child_process");
-const FLOORS = ["short", "long"], FILES = ["state.json", "events.jsonl", "equity.json", "watch.json", "queue.json", "trades.json", "mirror.json"];
+const FLOORS = ["short", "long"], FILES = ["state.json", "events.jsonl", "equity.json", "watch.json", "queue.json", "trades.json", "mirror.json", "strength.json"];
 const ANSWERS = ["yes", "no"], TFS = ["1D", "5D", "1M", "1Y"], TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/, ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/;
 const WATCH = ["thinking", "waiting", "held", "close", "watching", "passed"], QUEUE = ["waiting", "approved", "declined", "expired"];
 const ACTIONS = ["ordered", "bought", "sold", "skipped", "cancelled"], EFFECTS = ["for", "against", "none"];
+const PLACES = ["held", "buying", "selling", "next", "full"];
 
 module.exports = ({ ipcMain, app, getSettings, send }) => {
   const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch (e) { return false; } };
@@ -113,9 +114,24 @@ module.exports = ({ ipcMain, app, getSettings, send }) => {
       influenceNote: str(j.influenceNote, 300),
     };
   }
+  // the strength test (long floor): its own paper money again. Not the file's shape = it can't be read.
+  const date = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
+  function cleanStrength(j) {
+    if (!obj(j) || j.v !== 1 || !obj(j.source) || !Array.isArray(j.holdings) || !Array.isArray(j.ranks)) return null;
+    const rows = (v, n) => v.filter((x) => obj(x) && ticker(x.ticker)).slice(0, n);
+    return {
+      updatedAt: tm(j.updatedAt), asOf: date(j.asOf), nextCheck: date(j.nextCheck), late: j.late === true, note: str(j.note, 300),
+      equity: num(j.equity), startEquity: num(j.startEquity), vsSpy: num(j.vsSpy), dividends: num(j.dividends),
+      source: { ok: j.source.ok === true, note: str(j.source.note, 300), asOf: date(j.source.asOf) },
+      holdings: rows(j.holdings, 12).map((h) => ({ ticker: h.ticker, name: str(h.name, 80), why: str(h.why), note: str(h.note), bought: date(h.bought), pnl: num(h.pnl), entry: num(h.entry), last: num(h.last), dividends: num(h.dividends) })),
+      ranks: rows(j.ranks, 30).filter((x) => Number.isInteger(x.rank) && x.rank > 0 && x.rank <= 999 && PLACES.includes(x.status)).map((x) => ({ ticker: x.ticker, name: str(x.name, 80), rank: x.rank, return12: num(x.return12), status: x.status, why: str(x.why) })),
+      actions: rows(arr(j.actions).filter((x) => obj(x) && ACTIONS.includes(x.action)).slice(-100), 100).map((x) => ({ ts: tm(x.ts), ticker: x.ticker, action: x.action, reason: str(x.reason) })),
+      equityLine: arr(j.equityLine).filter((p) => obj(p) && date(p.d) && num(p.strength) != null && num(p.spy) != null).slice(-1500).map((p) => ({ d: p.d, strength: p.strength, spy: p.spy })),
+    };
+  }
   const last = {}; // last good state per file path, so one bad read does not blank the screen
   function read(floor) {
-    const d = tradeDir(), out = { floor, project: !!d, engine: !!script(), running: !!child, state: null, events: [], equity: [], watch: null, queue: null, trades: [], mirror: null, bad: [] };
+    const d = tradeDir(), out = { floor, project: !!d, engine: !!script(), running: !!child, state: null, events: [], equity: [], watch: null, queue: null, trades: [], mirror: null, strength: null, bad: [] };
     if (!d) return out;
     const at = (n) => path.join(d, "data", floor, n);
     const load = (name, fn, tail) => {
@@ -132,6 +148,7 @@ module.exports = ({ ipcMain, app, getSettings, send }) => {
     out.watch = load("watch.json", (t) => cleanWatch(JSON.parse(t))) || null;
     out.queue = load("queue.json", (t) => cleanQueue(JSON.parse(t))) || null;
     if (floor === "long") out.mirror = load("mirror.json", (t) => cleanMirror(JSON.parse(t))) || null;
+    if (floor === "long") out.strength = load("strength.json", (t) => cleanStrength(JSON.parse(t))) || null;
     out.trades = load("trades.json", (t) => cleanTrades(JSON.parse(t))) || [];
     return out;
   }
@@ -178,7 +195,7 @@ module.exports = ({ ipcMain, app, getSettings, send }) => {
 
   // chart: the engine prints cached bars. Kept here for a minute, at most two engine calls at a time.
   const charts = new Map(), queued = []; let busy = 0;
-  const known = (t) => FLOORS.some((f) => { const d = read(f); return [d.watch && d.watch.stocks, d.queue && d.queue.items, d.state && d.state.holdings, d.mirror && d.mirror.holdings, d.mirror && d.mirror.signals, d.mirror && d.mirror.influence].some((l) => (l || []).some((x) => x.ticker === t)); });
+  const known = (t) => FLOORS.some((f) => { const d = read(f); return [d.watch && d.watch.stocks, d.queue && d.queue.items, d.state && d.state.holdings, d.mirror && d.mirror.holdings, d.mirror && d.mirror.signals, d.mirror && d.mirror.influence, d.strength && d.strength.holdings, d.strength && d.strength.ranks].some((l) => (l || []).some((x) => x.ticker === t)); });
   function cleanChart(t, tf, out) {
     let j; try { j = JSON.parse(out.trim()); } catch (e) { try { j = JSON.parse(out.trim().split("\n").pop()); } catch (x) { return { ok: false, err: "The engine sent no chart." }; } }
     if (!obj(j) || j.ticker !== t || j.tf !== tf || !Array.isArray(j.bars)) return { ok: false, err: str(obj(j) && j.error, 160) || "The engine sent no chart." };
