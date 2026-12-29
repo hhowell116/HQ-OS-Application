@@ -30,7 +30,8 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log((c ? "PASS " :
   if (await wait(() => json("long", "watch.json") && json("short", "watch.json"), 60000)) {
     for (const f of ["short", "long"]) {
       await ev(`HQTrade.setFloor("${f}"); HQTrade.setTab("stocks")`);
-      ok(f + " floor lists the engine's stocks", await until(`document.querySelectorAll(".tr-row").length === 8`, 20000));
+      const count = JSON.parse(fs.readFileSync(path.join(data, f, "watch.json"), "utf8")).stocks.length;
+      ok(f + " floor lists all of the engine's stocks", count > 8 && await until(`document.querySelectorAll(".tr-row").length === ${count}`, 20000), count);
       ok(f + " floor draws a real chart", await until(`document.querySelector(".tr-detail .tr-pc path.price") !== null`, 40000), await ev(`document.querySelector(".tr-detail .tr-pc-msg").textContent`));
       await shot("real-stocks-" + f);
     }
